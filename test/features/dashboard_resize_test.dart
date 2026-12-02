@@ -80,6 +80,76 @@ Future<String> _seed(AppDatabase db) async {
   return period;
 }
 
+/// Four instruments, one of them with money taken back out and one earmarked
+/// to a goal, so every optional line of the portfolio card is exercised.
+Future<void> _seedInvestments(AppDatabase db) async {
+  final now = DateTime.now().toIso8601String();
+  final date = now.substring(0, 10);
+  var n = 0;
+  Future<void> instrument(
+    String name,
+    String type,
+    int contribution, {
+    int withdrawal = 0,
+    bool toGoal = false,
+  }) async {
+    final id = 'inv-${n++}';
+    await db.investmentDao.insertInvestment(
+      InvestmentsTableCompanion.insert(
+        investmentId: id,
+        investmentName: name,
+        investmentType: type,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await db.investmentDao.insertRecord(
+      InvestmentRecordsTableCompanion.insert(
+        investmentRecordId: '$id-in',
+        investmentId: id,
+        recordType: 'OPENING_BALANCE',
+        investmentDate: date,
+        amount: contribution,
+        goalId: toGoal ? const Value('goal-1') : const Value.absent(),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    if (withdrawal > 0) {
+      await db.investmentDao.insertRecord(
+        InvestmentRecordsTableCompanion.insert(
+          investmentRecordId: '$id-out',
+          investmentId: id,
+          recordType: 'WITHDRAWAL',
+          investmentDate: date,
+          amount: withdrawal,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+  }
+
+  await db.goalDao.insertGoal(
+    GoalsTableCompanion.insert(
+      goalId: 'goal-1',
+      goalName: 'Rumah',
+      targetAmount: 900000000,
+      startDate: date,
+      status: const Value('IN_PROGRESS'),
+      createdAt: now,
+      updatedAt: now,
+    ),
+  );
+  // Amounts long enough to be the real test: nine figures in a card that may
+  // be a sixth of the window.
+  await instrument('Reksadana Pasar Uang', 'Mutual Fund', 310000000,
+      toGoal: true);
+  await instrument('Saham Blue Chip', 'Stock', 180000000, withdrawal: 24000000);
+  await instrument('Logam Mulia Antam', 'Gold', 95000000);
+  await instrument('Deposito Berjangka', 'Deposit', 40000000);
+}
+
 Future<void> _pumpDashboard(
   WidgetTester tester,
   AppDatabase db,
@@ -653,6 +723,212 @@ void main() {
       );
       expect(saved, DashboardLayout.defaults());
       expect(_slotOf(saved, DashboardWidgetId.trend).height, isNull);
+    });
+  });
+
+  // ── TC-RS-007: a height that was set reaches the card ─────────────────────
+
+  group('TC-RS-007 — the card fills the height, not just the band', () {
+    // The reported symptom: dragging Trend taller only pushed the section
+    // below it further down. Six sections carried a band height but rendered
+    // at their natural height inside it, so the band grew, the card did not,
+    // and the difference showed up as a blank strip between the two.
+    //
+    // Measured as the gap to whatever comes next, because that is what is
+    // actually wrong when it regresses — a card that stops short is only
+    // visible as space that belongs to nothing.
+
+    /// Stores [first] and [second] full width at [height] and renders them.
+    Future<void> pumpPair(
+      WidgetTester tester,
+      AppDatabase db,
+      DashboardWidgetId first,
+      DashboardWidgetId second, {
+      double height = 700,
+    }) async {
+      await _seed(db);
+      await db.settingsDao.setValue(
+        kDashboardLayoutSettingKey,
+        _only([first, second], span: 6, height: height).encode(),
+      );
+      await _pumpDashboard(tester, db, const Size(1440, 1000));
+    }
+
+    testWidgets('a tall Trend leaves no blank strip above the next section',
+        (tester) async {
+      final db = _openTestDb();
+      await pumpPair(
+        tester,
+        db,
+        DashboardWidgetId.trend,
+        DashboardWidgetId.investments,
+      );
+
+      final card = tester.getRect(
+        find.byKey(const Key('dashboard-trend-card')),
+      );
+      final next = tester.getRect(find.text('Investment portfolio'));
+
+      // The card has to be most of the 700 it was given — before the fix it
+      // stayed around 300 whatever the height said.
+      expect(card.height, greaterThan(600));
+      // 14 is the gap between bands. Anything much past it is dead space.
+      expect(next.top - card.bottom, lessThan(30));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a tall Investment portfolio fills its card too',
+        (tester) async {
+      final db = _openTestDb();
+      await pumpPair(
+        tester,
+        db,
+        DashboardWidgetId.investments,
+        DashboardWidgetId.trend,
+      );
+
+      final card = tester.getRect(
+        find.byKey(const Key('dashboard-investment-card')),
+      );
+      final next = tester.getRect(find.text('Trend'));
+
+      expect(card.height, greaterThan(600));
+      expect(next.top - card.bottom, lessThan(30));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Goal progress fills its card too', (tester) async {
+      final db = _openTestDb();
+      await pumpPair(
+        tester,
+        db,
+        DashboardWidgetId.goals,
+        DashboardWidgetId.trend,
+      );
+
+      // Nothing is seeded, so this is the empty card — which is the harder
+      // case: a section with no content at all still has to fill the height
+      // rather than draw a small box with a void under it.
+      final card = tester.getRect(
+        find.byKey(const Key('dashboard-goals-card')),
+      );
+      final next = tester.getRect(find.text('Trend'));
+
+      expect(card.height, greaterThan(600));
+      expect(next.top - card.bottom, lessThan(30));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Budget overview fills its card too', (tester) async {
+      final db = _openTestDb();
+      await pumpPair(
+        tester,
+        db,
+        DashboardWidgetId.budget,
+        DashboardWidgetId.trend,
+        // Budget's ceiling is 760, so 700 is inside it.
+        height: 700,
+      );
+
+      final card = tester.getRect(
+        find.byKey(const Key('dashboard-budget-card')),
+      );
+      final next = tester.getRect(find.text('Trend'));
+
+      expect(card.height, greaterThan(600));
+      expect(next.top - card.bottom, lessThan(30));
+      expect(tester.takeException(), isNull);
+    });
+
+    test('every resizable section can be handed a bounded height', () {
+      // A section that carries a band height but cannot fill one is exactly
+      // the defect this group exists for, so the two are pinned as equal.
+      for (final spec in kDashboardWidgetSpecs.values) {
+        expect(
+          spec.fillsHeight,
+          spec.resizable,
+          reason: '${spec.title}: resizable and fillsHeight must agree',
+        );
+      }
+    });
+  });
+
+  // ── TC-RS-008: the portfolio card at every width ──────────────────────────
+
+  group('TC-RS-008 — the portfolio card survives being narrow', () {
+    // The card carries three rupiah figures side by side, a donut and a row
+    // per instrument. Nine-figure amounts in a card a sixth of the window is
+    // the case that breaks, and an overflow here is invisible in release
+    // builds — it just paints over whatever is next to it.
+
+    Future<void> pumpAt(WidgetTester tester, Size size, int span) async {
+      final db = _openTestDb();
+      await _seed(db);
+      await _seedInvestments(db);
+      await db.settingsDao.setValue(
+        kDashboardLayoutSettingKey,
+        _only([DashboardWidgetId.investments], span: span).encode(),
+      );
+      await _pumpDashboard(tester, db, size);
+    }
+
+    for (final (label, size, span) in <(String, Size, int)>[
+      ('a phone', Size(390, 844), 6),
+      ('a sixth of a wide monitor', Size(2560, 1440), 1),
+      ('a third of a laptop', Size(1440, 900), 2),
+      ('full width', Size(1680, 1050), 6),
+    ]) {
+      testWidgets('renders at $label without overflowing', (tester) async {
+        await pumpAt(tester, size, span);
+
+        expect(find.byKey(const Key('dashboard-investment-card')),
+            findsOneWidget);
+        // The figures that explain the portfolio value, not just the value.
+        expect(find.text('Contributed'), findsOneWidget);
+        expect(find.text('Net invested'), findsOneWidget);
+        expect(find.text('Earmarked for goals'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('the totals are derived from the instruments shown',
+        (tester) async {
+      await pumpAt(tester, const Size(1680, 1050), 6);
+
+      // 310 + 180 + 95 + 40 contributed, 24 taken back out. The card used to
+      // put a badge from investmentKpisProvider above these — the portfolio
+      // as of the period end, which is a different number with the same name.
+      expect(find.text('Rp 625.000.000'), findsOneWidget); // contributed
+      expect(find.text('Rp 24.000.000'), findsOneWidget); // withdrawn
+      expect(find.text('Rp 601.000.000'), findsOneWidget); // net invested
+      // 310 of the 601 is tied to a goal.
+      expect(find.textContaining('Rp 310.000.000 · 52%'), findsOneWidget);
+      expect(
+        find.text('Rp 291.000.000 not assigned to a goal'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the instrument list grows with the card, and scrolls',
+        (tester) async {
+      final db = _openTestDb();
+      await _seed(db);
+      await _seedInvestments(db);
+      await db.settingsDao.setValue(
+        kDashboardLayoutSettingKey,
+        _only([DashboardWidgetId.investments], span: 6, height: 820).encode(),
+      );
+      await _pumpDashboard(tester, db, const Size(1440, 1000));
+
+      final list = tester.getRect(
+        find.byKey(const Key('dashboard-investment-list')),
+      );
+      // The figures and the goal split are pinned; the list takes the rest,
+      // so on an 820 card it is the largest part of it.
+      expect(list.height, greaterThan(500));
+      expect(find.text('Logam Mulia Antam'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

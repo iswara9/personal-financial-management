@@ -159,6 +159,7 @@ class _DashboardBody extends ConsumerWidget {
           periodCode: periodCode,
           isYearly: isYearly,
           selectedYear: selectedYear,
+          fillHeight: fillHeight,
         );
       case DashboardWidgetId.expensesByCategory:
         return _ExpenseCategorySection(
@@ -171,6 +172,7 @@ class _DashboardBody extends ConsumerWidget {
         return _GoalProgressSection(
           includeCompleted: includeCompletedGoals,
           onIncludeCompletedChanged: onIncludeCompletedChanged,
+          fillHeight: fillHeight,
         );
       case DashboardWidgetId.recentExpenses:
         return _RecentExpensesSection(
@@ -187,9 +189,9 @@ class _DashboardBody extends ConsumerWidget {
           fillHeight: fillHeight,
         );
       case DashboardWidgetId.investments:
-        return _InvestmentSummarySection(periodCode: periodCode);
+        return _InvestmentSummarySection(fillHeight: fillHeight);
       case DashboardWidgetId.budget:
-        return const _BudgetOverviewSection();
+        return _BudgetOverviewSection(fillHeight: fillHeight);
     }
   }
 
@@ -806,10 +808,15 @@ class _TrendChartSection extends ConsumerStatefulWidget {
   final bool isYearly;
   final int selectedYear;
 
+  /// Wide layout: the chart grows into the whole band. Narrow layout keeps a
+  /// fixed chart height and lets the page scroll.
+  final bool fillHeight;
+
   const _TrendChartSection({
     required this.periodCode,
     required this.isYearly,
     required this.selectedYear,
+    this.fillHeight = false,
   });
 
   @override
@@ -830,6 +837,87 @@ class _TrendChartSectionState extends ConsumerState<_TrendChartSection> {
         : ref.watch(trendDataProvider(widget.periodCode));
     final nwAsync = ref.watch(netWorthTrendProvider(year));
     final theme = Theme.of(context);
+
+    // A chart has no height of its own, so one has to be chosen — and in a
+    // band the right choice is "all of it". A fixed 200 here was why dragging
+    // Trend taller only moved the next section down: the band grew, the card
+    // did not, and the difference showed up as a blank strip between them.
+    Widget sized(Widget chart) => widget.fillHeight
+        ? Expanded(child: chart)
+        : SizedBox(height: 200, child: chart);
+
+    // Not Expanded: these are handed straight to the card's Padding, which is
+    // not a Flex. Centring is enough — the card already has the band's height.
+    Widget placeholder(Widget child) => widget.fillHeight
+        ? Center(child: child)
+        : SizedBox(height: 220, child: Center(child: child));
+
+    Widget nothingYet(String text) => Text(
+          text,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.45),
+          ),
+        );
+
+    Widget plot(Widget chart, Widget legend) => Column(
+          mainAxisSize:
+              widget.fillHeight ? MainAxisSize.max : MainAxisSize.min,
+          children: [
+            sized(chart),
+            const SizedBox(height: 10),
+            legend,
+          ],
+        );
+
+    final card = Card(
+      key: const Key('dashboard-trend-card'),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 16, 16, 12),
+        child: _showNetWorth
+            ? nwAsync.when(
+                loading: () => placeholder(const CircularProgressIndicator()),
+                error: (e, _) => placeholder(Text('Error: $e')),
+                data: (data) => data.isEmpty
+                    ? placeholder(nothingYet('No data yet'))
+                    : plot(
+                        LineChart(_buildNwChartData(data, theme)),
+                        _ChartLegend(
+                          items: [
+                            _LegendItem(
+                              'Net Worth',
+                              theme.colorScheme.primary,
+                            ),
+                          ],
+                        ),
+                      ),
+              )
+            : trendAsync.when(
+                loading: () => placeholder(const CircularProgressIndicator()),
+                error: (e, _) => placeholder(Text('Error: $e')),
+                data: (data) => data.isEmpty
+                    ? placeholder(
+                        nothingYet('No trend data for this period'),
+                      )
+                    : plot(
+                        BarChart(
+                          _buildBarChartData(
+                            data,
+                            widget.isYearly ? '' : widget.periodCode,
+                          ),
+                        ),
+                        const _ChartLegend(
+                          items: [
+                            _LegendItem('Income', AppColors.income),
+                            _LegendItem('Expense', AppColors.expense),
+                            _LegendItem('Savings', AppColors.investment),
+                          ],
+                        ),
+                      ),
+              ),
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -874,104 +962,7 @@ class _TrendChartSectionState extends ConsumerState<_TrendChartSection> {
           },
         ),
         const SizedBox(height: 12),
-        Card(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 16, 16, 12),
-            child: _showNetWorth
-                ? nwAsync.when(
-                    loading: () => const SizedBox(
-                      height: 220,
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                    error: (e, _) => SizedBox(
-                      height: 220,
-                      child: Center(child: Text('Error: $e')),
-                    ),
-                    data: (data) {
-                      if (data.isEmpty) {
-                        return SizedBox(
-                          height: 220,
-                          child: Center(
-                            child: Text(
-                              'No data yet',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurface
-                                    .withOpacity(0.45),
-                              ),
-                            ),
-                          ),
-                        );
-                      }
-                      return Column(
-                        children: [
-                          SizedBox(
-                            height: 200,
-                            child: LineChart(_buildNwChartData(data, theme)),
-                          ),
-                          const SizedBox(height: 10),
-                          _ChartLegend(
-                            items: [
-                              _LegendItem(
-                                'Net Worth',
-                                theme.colorScheme.primary,
-                              ),
-                            ],
-                          ),
-                        ],
-                      );
-                    },
-                  )
-                : trendAsync.when(
-                    loading: () => const SizedBox(
-                      height: 220,
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                    error: (e, _) => SizedBox(
-                      height: 220,
-                      child: Center(child: Text('Error: $e')),
-                    ),
-                    data: (data) {
-                      if (data.isEmpty) {
-                        return SizedBox(
-                          height: 220,
-                          child: Center(
-                            child: Text(
-                              'No trend data for this period',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurface
-                                    .withOpacity(0.45),
-                              ),
-                            ),
-                          ),
-                        );
-                      }
-                      return Column(
-                        children: [
-                          SizedBox(
-                            height: 200,
-                            child: BarChart(
-                              _buildBarChartData(
-                                data,
-                                widget.isYearly ? '' : widget.periodCode,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          const _ChartLegend(
-                            items: [
-                              _LegendItem('Income', AppColors.income),
-                              _LegendItem('Expense', AppColors.expense),
-                              _LegendItem('Savings', AppColors.investment),
-                            ],
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-          ),
-        ),
+        if (widget.fillHeight) Expanded(child: card) else card,
       ],
     );
   }
@@ -1432,9 +1423,15 @@ class _GoalProgressSection extends ConsumerWidget {
   final bool includeCompleted;
   final ValueChanged<bool> onIncludeCompletedChanged;
 
+  /// Wide layout: keep the heading pinned and scroll only the goal rows, so a
+  /// height the user dragged reaches the card instead of becoming empty space
+  /// beneath it. Narrow layout shows the first few and scrolls the page.
+  final bool fillHeight;
+
   const _GoalProgressSection({
     required this.includeCompleted,
     required this.onIncludeCompletedChanged,
+    this.fillHeight = false,
   });
 
   @override
@@ -1443,6 +1440,60 @@ class _GoalProgressSection extends ConsumerWidget {
       dashboardGoalProgressProvider(includeCompleted: includeCompleted),
     );
     final theme = Theme.of(context);
+
+    Widget frame(Widget child) => Card(
+          key: const Key('dashboard-goals-card'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: child,
+        );
+
+    Widget placeholder(Widget child) => frame(
+          fillHeight
+              ? Center(child: child)
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(child: child),
+                ),
+        );
+
+    final content = goalsAsync.when(
+      loading: () => placeholder(const CircularProgressIndicator()),
+      error: (e, _) => placeholder(Text('Error: $e')),
+      data: (goals) {
+        if (goals.isEmpty) {
+          return placeholder(
+            Text(
+              includeCompleted ? 'No goals yet' : 'No in-progress goals',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.45),
+              ),
+            ),
+          );
+        }
+
+        // Filling the height means the list can scroll, so there is no reason
+        // to cut it at five any more.
+        final rows = [
+          for (final g in fillHeight ? goals : goals.take(5))
+            _GoalProgressCard(goal: g),
+        ];
+
+        return frame(
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: fillHeight
+                ? ListView(
+                    key: const Key('dashboard-goal-progress-list'),
+                    padding: EdgeInsets.zero,
+                    children: rows,
+                  )
+                : Column(children: rows),
+          ),
+        );
+      },
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1479,50 +1530,7 @@ class _GoalProgressSection extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 12),
-        goalsAsync.when(
-          loading: () => const SizedBox(
-            height: 100,
-            child: Center(child: CircularProgressIndicator()),
-          ),
-          error: (e, _) => Text('Error: $e'),
-          data: (goals) {
-            if (goals.isEmpty) {
-              return Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(
-                    child: Text(
-                      includeCompleted
-                          ? 'No goals yet'
-                          : 'No in-progress goals',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurface.withOpacity(0.45),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }
-
-            return Card(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: goals
-                      .take(5)
-                      .map((g) => _GoalProgressCard(goal: g))
-                      .toList(),
-                ),
-              ),
-            );
-          },
-        ),
+        if (fillHeight) Expanded(child: content) else content,
       ],
     );
   }
@@ -2013,7 +2021,11 @@ class _TopExpensesSection extends ConsumerWidget {
 // ── Budget overview ───────────────────────────────────────────────────────────
 
 class _BudgetOverviewSection extends ConsumerWidget {
-  const _BudgetOverviewSection();
+  /// Wide layout: keep the heading pinned and scroll only the budget rows, so
+  /// the height set for this section is the height the card gets.
+  final bool fillHeight;
+
+  const _BudgetOverviewSection({this.fillHeight = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2041,19 +2053,14 @@ class _BudgetOverviewSection extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 12),
-        budgetsAsync.when(
-          loading: () => const SizedBox(
-            height: 60,
-            child: Center(child: CircularProgressIndicator()),
-          ),
-          error: (e, _) => Text('Error: $e'),
+        _fill(budgetsAsync.when(
+          loading: () =>
+              _card(const Center(child: CircularProgressIndicator())),
+          error: (e, _) => _card(Text('Error: $e')),
           data: (budgets) {
             if (budgets.isEmpty) {
-              return Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Padding(
+              return _card(
+                Padding(
                   padding: const EdgeInsets.all(24),
                   child: Row(
                     children: [
@@ -2079,26 +2086,43 @@ class _BudgetOverviewSection extends ConsumerWidget {
                     ],
                   ),
                 ),
+                centre: false,
               );
             }
-            return Card(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Padding(
+            final rows = [
+              for (final b in budgets) _BudgetRow(budget: b),
+            ];
+            return _card(
+              Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Column(
-                  children: budgets
-                      .map((b) => _BudgetRow(budget: b))
-                      .toList(),
-                ),
+                child: fillHeight
+                    ? ListView(
+                        key: const Key('dashboard-budget-list'),
+                        padding: EdgeInsets.zero,
+                        children: rows,
+                      )
+                    : Column(children: rows),
               ),
+              centre: false,
             );
           },
-        ),
+        )),
       ],
     );
   }
+
+  /// The one card this section ever draws.
+  ///
+  /// [centre] puts a short message in the middle of a band instead of pinning
+  /// it to the top, which only makes sense for something that is not already
+  /// filling the height itself.
+  Widget _card(Widget child, {bool centre = true}) => Card(
+        key: const Key('dashboard-budget-card'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: centre && fillHeight ? Center(child: child) : child,
+      );
+
+  Widget _fill(Widget child) => fillHeight ? Expanded(child: child) : child;
 }
 
 class _BudgetRow extends StatelessWidget {
@@ -2168,215 +2192,391 @@ class _BudgetRow extends StatelessWidget {
 
 // ── Investment summary ────────────────────────────────────────────────────────
 
+/// Portfolio split by instrument, with the money that built it.
+///
+/// Everything here comes from one all-time per-instrument query, so the donut,
+/// the three totals and the goal split can never disagree. The header used to
+/// carry a badge from `investmentKpisProvider` — the portfolio as of the period
+/// end — which put one total directly above a different total of the same name.
 class _InvestmentSummarySection extends ConsumerWidget {
-  final String periodCode;
+  /// Wide layout: the totals and the goal split stay pinned while the
+  /// instrument list takes the height that is left. Narrow layout sizes to its
+  /// content and lets the page scroll.
+  final bool fillHeight;
 
-  const _InvestmentSummarySection({required this.periodCode});
+  const _InvestmentSummarySection({this.fillHeight = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final invKpisAsync = ref.watch(investmentKpisProvider(periodCode));
     final summaryAsync = ref.watch(investmentSummaryProvider);
     final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.5);
+
+    Widget frame(Widget child) => Card(
+          key: const Key('dashboard-investment-card'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: child,
+        );
+
+    Widget placeholder(Widget child) => frame(
+          fillHeight
+              ? Center(child: child)
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(child: child),
+                ),
+        );
+
+    final content = summaryAsync.when(
+      loading: () => placeholder(const CircularProgressIndicator()),
+      error: (e, _) => placeholder(Text('Error: $e')),
+      data: (rows) {
+        final active = rows.where((r) => r.investedAmount > 0).toList()
+          ..sort((a, b) => b.investedAmount.compareTo(a.investedAmount));
+        if (active.isEmpty) {
+          return placeholder(
+            Text(
+              rows.isEmpty ? 'No investments yet' : 'No active investments',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.45),
+              ),
+            ),
+          );
+        }
+
+        final invested = active.fold<int>(0, (s, r) => s + r.investedAmount);
+        final contributed = active.fold<int>(0, (s, r) => s + r.contributions);
+        final withdrawn = active.fold<int>(0, (s, r) => s + r.withdrawals);
+        // goalLinked is a net figure, so a goal whose withdrawals exceed its
+        // contributions would otherwise subtract from the earmark total.
+        final earmarked = active
+            .fold<int>(0, (s, r) => s + math.max(0, r.goalLinked))
+            .clamp(0, invested);
+        final earmarkPct = invested > 0 ? 100 * earmarked / invested : 0.0;
+
+        Color colorAt(int i) =>
+            AppColors.chartPalette[(i + 2) % AppColors.chartPalette.length];
+
+        // ── The three figures behind the portfolio value ──────────────────
+        // Rupiah amounts run long and these sit three-across in a card that
+        // may be a third of the window, so each one scales down rather than
+        // overflowing.
+        Widget figure(String label, int value, Color color) => Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(color: muted),
+                  ),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      formatRupiah(value),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: color,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+
+        // ── The donut ─────────────────────────────────────────────────────
+        // centerSpaceRadius + radius has to come to half the box, or fl_chart
+        // draws the ring past the edge and it gets clipped.
+        Widget donut(double diameter) {
+          final hole = diameter * 0.23;
+          return SizedBox(
+            width: diameter,
+            height: diameter,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                PieChart(
+                  PieChartData(
+                    sections: [
+                      for (var i = 0; i < active.length; i++)
+                        PieChartSectionData(
+                          value: active[i].investedAmount.toDouble(),
+                          color: colorAt(i),
+                          radius: diameter * 0.27,
+                          title: '',
+                        ),
+                    ],
+                    centerSpaceRadius: hole,
+                    sectionsSpace: 2,
+                  ),
+                ),
+                // The value is already the third figure above, so the middle
+                // carries the one thing the donut cannot show: how many
+                // instruments the slices stand for.
+                SizedBox(
+                  width: hole * 1.7,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${active.length}',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            height: 1.0,
+                          ),
+                        ),
+                        Text(
+                          active.length == 1 ? 'holding' : 'holdings',
+                          style:
+                              theme.textTheme.labelSmall?.copyWith(color: muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        // ── One instrument ────────────────────────────────────────────────
+        final instrumentRows = [
+          for (var i = 0; i < active.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: colorAt(i),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          active[i].investmentName,
+                          style: theme.textTheme.bodySmall,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      // A fixed budget for the amount and the share, so the
+                      // name absorbs whatever is left instead of the row
+                      // overflowing by the width of a nine-figure rupiah
+                      // string. The amount scales down inside its share
+                      // rather than being cut off — an ellipsised amount is
+                      // worse than a small one.
+                      SizedBox(
+                        width: 112,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  formatRupiah(active[i].investedAmount),
+                                  style: theme.textTheme.bodySmall
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            SizedBox(
+                              width: 30,
+                              child: Text(
+                                '${(invested > 0 ? 100 * active[i].investedAmount / invested : 0.0).toStringAsFixed(0)}%',
+                                textAlign: TextAlign.end,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: colorAt(i),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: LinearProgressIndicator(
+                      value: (invested > 0
+                              ? active[i].investedAmount / invested
+                              : 0.0)
+                          .clamp(0.0, 1.0),
+                      minHeight: 4,
+                      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                      valueColor: AlwaysStoppedAnimation<Color>(colorAt(i)),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    [
+                      active[i].investmentType,
+                      // Only worth the line when money has actually come back
+                      // out — otherwise contributions just restate the amount.
+                      if (active[i].withdrawals > 0)
+                        'in ${formatRupiah(active[i].contributions)}'
+                            ' · out ${formatRupiah(active[i].withdrawals)}',
+                    ].join('  ·  '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(color: muted),
+                  ),
+                ],
+              ),
+            ),
+        ];
+
+        final middle = LayoutBuilder(
+          builder: (context, c) {
+            // Below this the donut and the instrument names cannot both have
+            // usable width — a phone card is about 330 wide, and a donut
+            // beside the list would leave the names under 70px. So the donut
+            // goes above the list instead of next to it.
+            final stacked = c.maxWidth < 340;
+            // Side by side, the donut takes the smaller of the room it is in,
+            // so it grows on a card dragged taller instead of leaving the
+            // extra height blank — but never past 180, where it starts
+            // squeezing the list.
+            final available = c.hasBoundedHeight ? c.maxHeight : 150.0;
+            final diameter = stacked
+                ? math.min(c.maxWidth * 0.5, 150.0).clamp(84.0, 150.0)
+                : math.min(math.min(available, c.maxWidth * 0.34), 180.0)
+                    .clamp(84.0, 180.0);
+
+            final list = fillHeight
+                ? ListView(
+                    key: const Key('dashboard-investment-list'),
+                    padding: EdgeInsets.zero,
+                    children: instrumentRows,
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: instrumentRows,
+                  );
+
+            if (stacked) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize:
+                    fillHeight ? MainAxisSize.max : MainAxisSize.min,
+                children: [
+                  Center(child: donut(diameter)),
+                  const SizedBox(height: 12),
+                  if (fillHeight) Expanded(child: list) else list,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: fillHeight
+                  ? CrossAxisAlignment.stretch
+                  : CrossAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: diameter,
+                  child: Center(child: donut(diameter)),
+                ),
+                const SizedBox(width: 14),
+                Expanded(child: list),
+              ],
+            );
+          },
+        );
+
+        final rule = Divider(
+          height: 18,
+          thickness: 1,
+          color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+        );
+
+        return frame(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: fillHeight ? MainAxisSize.max : MainAxisSize.min,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    figure('Contributed', contributed, AppColors.income),
+                    figure(
+                      'Withdrawn',
+                      withdrawn,
+                      withdrawn > 0 ? AppColors.expense : muted,
+                    ),
+                    figure('Net invested', invested, AppColors.investment),
+                  ],
+                ),
+                rule,
+                if (fillHeight) Expanded(child: middle) else middle,
+                rule,
+                // ── How much of the portfolio is already promised ─────────
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Earmarked for goals',
+                        style:
+                            theme.textTheme.labelSmall?.copyWith(color: muted),
+                      ),
+                    ),
+                    Text(
+                      '${formatRupiah(earmarked)} · '
+                      '${earmarkPct.toStringAsFixed(0)}%',
+                      style: theme.textTheme.labelSmall
+                          ?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: (earmarkPct / 100).clamp(0.0, 1.0),
+                    minHeight: 5,
+                    backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      AppColors.investment,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  '${formatRupiah(invested - earmarked)} not assigned to a goal',
+                  style: theme.textTheme.labelSmall?.copyWith(color: muted),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Expanded(
-              child: _SectionHeader(title: 'Investment portfolio'),
-            ),
-            invKpisAsync.when(
-              loading: () => const SizedBox.shrink(),
-              error: (_, __) => const SizedBox.shrink(),
-              data: (invKpis) => Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppColors.income.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.trending_up_rounded,
-                      size: 12,
-                      color: AppColors.income,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      formatRupiah(invKpis.totalInvestment),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.income,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
+        const _SectionHeader(title: 'Investment portfolio'),
         const SizedBox(height: 12),
-        Card(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: summaryAsync.when(
-            loading: () => const SizedBox(
-              height: 80,
-              child: Center(child: CircularProgressIndicator()),
-            ),
-            error: (e, _) => Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text('Error: $e'),
-            ),
-            data: (rows) {
-              if (rows.isEmpty) {
-                return Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(
-                    child: Text(
-                      'No investments yet',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurface.withOpacity(0.45),
-                      ),
-                    ),
-                  ),
-                );
-              }
-              final active =
-                  rows.where((r) => r.investedAmount > 0).toList();
-              if (active.isEmpty) {
-                return Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(
-                    child: Text(
-                      'No active investments',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurface.withOpacity(0.45),
-                      ),
-                    ),
-                  ),
-                );
-              }
-              final grandTotal =
-                  active.fold<int>(0, (s, r) => s + r.investedAmount);
-              const offset = 2;
-              return Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: 130,
-                      height: 130,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          PieChart(
-                            PieChartData(
-                              sections: List.generate(active.length, (i) {
-                                return PieChartSectionData(
-                                  value: active[i].investedAmount.toDouble(),
-                                  color: AppColors.chartPalette[
-                                      (i + offset) %
-                                          AppColors.chartPalette.length],
-                                  radius: 42,
-                                  title: '',
-                                );
-                              }),
-                              centerSpaceRadius: 34,
-                              sectionsSpace: 2,
-                            ),
-                          ),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                formatRupiah(grandTotal)
-                                    .replaceAll('Rp ', 'Rp\n'),
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1.2,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: active.asMap().entries.map((entry) {
-                          final r = entry.value;
-                          final pct = grandTotal > 0
-                              ? (100 * r.investedAmount / grandTotal)
-                              : 0.0;
-                          final color = AppColors.chartPalette[
-                              (entry.key + offset) %
-                                  AppColors.chartPalette.length];
-                          return Padding(
-                            padding:
-                                const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: color,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    r.investmentName,
-                                    style: const TextStyle(fontSize: 11),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  formatRupiah(r.investedAmount),
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                SizedBox(
-                                  width: 32,
-                                  child: Text(
-                                    '${pct.toStringAsFixed(0)}%',
-                                    textAlign: TextAlign.end,
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                      color: color,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
+        if (fillHeight) Expanded(child: content) else content,
       ],
     );
   }
