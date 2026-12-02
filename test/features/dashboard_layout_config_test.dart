@@ -87,11 +87,12 @@ void main() {
       expect(DashboardLayout.decode('{not json'), DashboardLayout.defaults());
       expect(DashboardLayout.decode('[]'), DashboardLayout.defaults());
       expect(DashboardLayout.decode('{"v":1}'), DashboardLayout.defaults());
+      expect(DashboardLayout.decode('{"v":2}'), DashboardLayout.defaults());
     });
 
     test('an unknown section id is dropped', () {
       final raw = jsonEncode({
-        'v': 1,
+        'v': DashboardLayout.formatVersion,
         'slots': [
           {'id': 'something_removed', 'visible': true, 'span': 1},
           {'id': 'trend', 'visible': true, 'span': 2},
@@ -106,7 +107,7 @@ void main() {
     test('a section the stored layout never heard of is appended', () {
       // Exactly what happens the first time a new section ships.
       final raw = jsonEncode({
-        'v': 1,
+        'v': DashboardLayout.formatVersion,
         'slots': [
           {'id': 'trend', 'visible': true, 'span': 1},
         ],
@@ -121,7 +122,7 @@ void main() {
 
     test('a duplicated id is kept once', () {
       final raw = jsonEncode({
-        'v': 1,
+        'v': DashboardLayout.formatVersion,
         'slots': [
           {'id': 'trend', 'visible': true, 'span': 1},
           {'id': 'trend', 'visible': false, 'span': 3},
@@ -134,14 +135,15 @@ void main() {
 
     test('a nonsense span is clamped, and junk types use the default', () {
       final raw = jsonEncode({
-        'v': 1,
+        'v': DashboardLayout.formatVersion,
         'slots': [
           {'id': 'trend', 'visible': true, 'span': 99},
           {'id': 'goals', 'visible': 'yes', 'span': 'wide'},
         ],
       });
       final layout = DashboardLayout.decode(raw);
-      expect(_slotOf(layout, DashboardWidgetId.trend).span, 3);
+      expect(_slotOf(layout, DashboardWidgetId.trend).span,
+          DashboardLayout.maxSpan);
       final goals = _slotOf(layout, DashboardWidgetId.goals);
       expect(goals.span, kDashboardWidgetSpecs[DashboardWidgetId.goals]!.defaultSpan);
       expect(goals.visible,
@@ -150,7 +152,7 @@ void main() {
 
     test('a locked section stays full width whatever was stored', () {
       final raw = jsonEncode({
-        'v': 1,
+        'v': DashboardLayout.formatVersion,
         'slots': [
           {'id': 'kpis', 'visible': true, 'span': 1},
         ],

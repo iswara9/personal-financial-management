@@ -264,6 +264,18 @@ class _DashboardBody extends ConsumerWidget {
     );
   }
 
+  /// Horizontal page padding, and the gap between cards in a band. Named
+  /// because the width floor below has to subtract them to work out how much
+  /// room a single grid cell actually gets.
+  static const double _hPadding = 24;
+  static const double _gap = 14;
+
+  /// The narrowest a card may render at. Below roughly this, the lists start
+  /// wrapping their amounts onto a second line and the charts lose their axis
+  /// labels — it is the width the phone layout uses, so it is the width these
+  /// cards are known to survive.
+  static const double _minCardWidth = 360;
+
   /// Wide layout is a **scrolling page** of bands packed from [layout].
   ///
   /// It used to be a `Column` whose two content rows were `Expanded`, so each
@@ -279,12 +291,21 @@ class _DashboardBody extends ConsumerWidget {
   ) {
     final theme = Theme.of(context);
 
-    // Three cards side by side need real width; below ~1280 (sidebar
-    // included) they squeeze into ~220px each, so drop to two columns. A
-    // section's width is stored in thirds, so in two-column mode a "Small"
-    // section fills half the row rather than a third — the user's relative
-    // ordering of widths survives, which is what they actually chose.
-    final columns = constraints.maxWidth >= 1280 ? 3 : 2;
+    // Widths are stored in sixths of a row. The grid itself never changes —
+    // what changes with the window is how narrow a card is allowed to get.
+    //
+    // A sixth of a 1100px window is 175px, which is not a readable card, so
+    // the floor is derived from the actual cell width against a minimum card
+    // width. That keeps one stored layout working at every size: a section set
+    // to a sixth renders at a sixth on a wide monitor and at the floor on a
+    // smaller one, so the relative widths the user chose survive instead of
+    // being reshuffled by a breakpoint.
+    const columns = DashboardLayout.maxSpan;
+    final cell =
+        (constraints.maxWidth - _hPadding * 2 - _gap * (columns - 1)) / columns;
+    final minSpan = cell <= 0
+        ? columns
+        : (_minCardWidth / cell).ceil().clamp(1, columns);
     final viewport =
         constraints.hasBoundedHeight ? constraints.maxHeight : 900.0;
 
@@ -299,7 +320,7 @@ class _DashboardBody extends ConsumerWidget {
       // the full width — so it gets the row to itself and no SizedBox.
       if (band.height == null) {
         return Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+          padding: const EdgeInsets.fromLTRB(_hPadding, 0, _hPadding, _gap),
           child: _sectionFor(band.slots.single.id),
         );
       }
@@ -307,8 +328,8 @@ class _DashboardBody extends ConsumerWidget {
       final children = <Widget>[];
       var used = 0;
       for (final slot in band.slots) {
-        if (children.isNotEmpty) children.add(const SizedBox(width: 14));
-        final cost = DashboardLayout.costOf(slot, columns);
+        if (children.isNotEmpty) children.add(const SizedBox(width: _gap));
+        final cost = DashboardLayout.costOf(slot, columns, minSpan: minSpan);
         used += cost;
         final spec = slot.spec;
         final section = _sectionFor(slot.id, fillHeight: spec.fillsHeight);
@@ -326,14 +347,18 @@ class _DashboardBody extends ConsumerWidget {
       // when nothing follows it.
       if (used < columns) {
         children
-          ..add(const SizedBox(width: 14))
+          ..add(const SizedBox(width: _gap))
           ..add(Spacer(flex: columns - used));
       }
 
       return Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+        padding: const EdgeInsets.fromLTRB(_hPadding, 0, _hPadding, _gap),
         child: SizedBox(
-          height: scaled(band.height!),
+          // A height the user set is used as given; only shipped defaults
+          // stretch to fill a tall window. See DashboardBand.hasExplicitHeight.
+          height: band.hasExplicitHeight
+              ? band.height!
+              : scaled(band.height!),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: children,
@@ -343,7 +368,8 @@ class _DashboardBody extends ConsumerWidget {
     }
 
     final bands = [
-      for (final band in layout.bands(columns: columns)) bandWidget(band),
+      for (final band in layout.bands(columns: columns, minSpan: minSpan))
+        bandWidget(band),
     ];
 
     final selectorRow = isYearly

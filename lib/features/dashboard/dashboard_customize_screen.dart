@@ -97,8 +97,8 @@ class _DashboardCustomizeScreenState
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Text(
                   'Drag to reorder, switch off what you do not want, and set '
-                  'how much width each section takes on a wide screen. On a '
-                  'phone every section is full width.',
+                  'the width and height of each section. Width applies on a '
+                  'wide screen; on a phone every section is full width.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                   ),
@@ -221,16 +221,14 @@ class _SlotRow extends StatelessWidget {
                 ),
               ],
             ),
-            // Width only matters for a section that is actually shown, and
-            // only for one that can be narrowed at all.
-            if (slot.visible && !spec.spanLocked) ...[
-              const SizedBox(height: 8),
+            // Size only matters for a section that is actually shown, and
+            // only for one that can be resized at all — the headline figures
+            // and the allocation bar size themselves to their content.
+            if (slot.visible && spec.resizable) ...[
+              const SizedBox(height: 10),
               Padding(
-                padding: const EdgeInsets.only(left: 46),
-                child: _SpanSelector(
-                  span: slot.span,
-                  onChanged: (v) => onChanged(slot.copyWith(span: v)),
-                ),
+                padding: const EdgeInsets.only(left: 46, right: 4),
+                child: _SizeControls(slot: slot, onChanged: onChanged),
               ),
             ],
           ],
@@ -240,42 +238,133 @@ class _SlotRow extends StatelessWidget {
   }
 }
 
-class _SpanSelector extends StatelessWidget {
-  final int span;
-  final ValueChanged<int> onChanged;
+/// Width and height for one section.
+///
+/// Both are sliders rather than preset buttons: six width steps and the full
+/// height range are more choices than a row of segmented buttons can show at
+/// phone width, and a slider makes the thing being chosen — a proportion and
+/// a size — legible at a glance in a way six labelled buttons do not.
+///
+/// Laid out as two compact lines, label and value flanking the track, rather
+/// than label above and value below. Stacking them cost about 60px a row,
+/// which at phone height meant three sections on screen instead of six — and
+/// a reorder list you have to scroll to see is a reorder list that is hard to
+/// reorder.
+class _SizeControls extends StatelessWidget {
+  final DashboardSlot slot;
+  final ValueChanged<DashboardSlot> onChanged;
 
-  const _SpanSelector({required this.span, required this.onChanged});
+  const _SizeControls({required this.slot, required this.onChanged});
+
+  /// Heights snap to this, so dragging produces round numbers instead of 473.
+  static const double _heightStep = 20;
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: SegmentedButton<int>(
-        segments: const [
-          ButtonSegment(
-            value: 1,
-            label: Text('Small'),
-            icon: Icon(Icons.view_column_outlined, size: 15),
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final spec = slot.spec;
+
+    final height = slot.effectiveHeight ?? spec.minHeight;
+    final divisions =
+        ((spec.maxHeight - spec.minHeight) / _heightStep).round().clamp(1, 100);
+
+    Widget line({
+      required String name,
+      required String value,
+      required Widget slider,
+      Widget? trailing,
+    }) =>
+        Row(
+          children: [
+            SizedBox(
+              width: 46,
+              child: Text(
+                name,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.onSurface.withValues(alpha: 0.6),
+                ),
+              ),
+            ),
+            Expanded(
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3,
+                  overlayShape: SliderComponentShape.noOverlay,
+                  thumbShape:
+                      const RoundSliderThumbShape(enabledThumbRadius: 7),
+                ),
+                child: slider,
+              ),
+            ),
+            SizedBox(
+              width: 74,
+              child: Text(
+                value,
+                textAlign: TextAlign.right,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.onSurface.withValues(alpha: 0.85),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            // A fixed box either way, so the two tracks stay the same length
+            // whether or not the reset button is showing.
+            SizedBox(
+              width: 26,
+              child: trailing,
+            ),
+          ],
+        );
+
+    return Column(
+      children: [
+        line(
+          name: 'Width',
+          value: DashboardLayout.labelForSpan(slot.span),
+          slider: Slider(
+            key: Key('customize-width-${slot.id.key}'),
+            value: slot.span.clamp(1, DashboardLayout.maxSpan).toDouble(),
+            min: 1,
+            max: DashboardLayout.maxSpan.toDouble(),
+            divisions: DashboardLayout.maxSpan - 1,
+            label: DashboardLayout.labelForSpan(slot.span),
+            onChanged: (v) => onChanged(slot.copyWith(span: v.round())),
           ),
-          ButtonSegment(
-            value: 2,
-            label: Text('Medium'),
-            icon: Icon(Icons.view_agenda_outlined, size: 15),
-          ),
-          ButtonSegment(
-            value: 3,
-            label: Text('Full'),
-            icon: Icon(Icons.crop_16_9_outlined, size: 15),
-          ),
-        ],
-        selected: {span.clamp(1, DashboardLayout.maxSpan)},
-        onSelectionChanged: (s) => onChanged(s.first),
-        showSelectedIcon: false,
-        style: const ButtonStyle(
-          visualDensity: VisualDensity.compact,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-      ),
+        line(
+          name: 'Height',
+          value: slot.hasExplicitHeight
+              ? '${height.round()} px'
+              : '${height.round()} default',
+          slider: Slider(
+            key: Key('customize-height-${slot.id.key}'),
+            // The stored height is already clamped on decode, but the bounds
+            // can tighten in a later build, and Slider asserts if its value
+            // falls outside min..max.
+            value: height.clamp(spec.minHeight, spec.maxHeight),
+            min: spec.minHeight,
+            max: spec.maxHeight,
+            divisions: divisions,
+            label: '${height.round()} px',
+            onChanged: (v) => onChanged(
+              slot.copyWith(height: (v / _heightStep).round() * _heightStep),
+            ),
+          ),
+          trailing: slot.hasExplicitHeight
+              ? IconButton(
+                  key: Key('customize-height-reset-${slot.id.key}'),
+                  icon: const Icon(Icons.restart_alt, size: 16),
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints.tightFor(width: 26, height: 26),
+                  padding: EdgeInsets.zero,
+                  tooltip: 'Back to the default height',
+                  onPressed: () => onChanged(slot.copyWith(clearHeight: true)),
+                )
+              : null,
+        ),
+      ],
     );
   }
 }

@@ -19,6 +19,28 @@ Widget _app(AppDatabase db) => ProviderScope(
       child: const MaterialApp(home: DashboardCustomizeScreen()),
     );
 
+/// The [Card] standing for [id], scrolled into view first.
+///
+/// The editor is a `ReorderableListView.builder`, so rows below the viewport
+/// are not built at all and no finder will see them. The rows are also taller
+/// than they once were — each resizable section now carries a width and a
+/// height slider — so fewer fit on the 800x600 test surface than when these
+/// tests were written.
+Future<Finder> _revealRow(WidgetTester tester, DashboardWidgetId id) async {
+  final title = find.text(kDashboardWidgetSpecs[id]!.title);
+  if (title.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      title,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(title);
+  await tester.pumpAndSettle();
+  return find.ancestor(of: title, matching: find.byType(Card));
+}
+
 Future<ProviderContainer> _container(AppDatabase db) async {
   final c = ProviderContainer(
     overrides: [databaseProvider.overrideWithValue(db)],
@@ -143,12 +165,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The goal progress row's switch.
-      final row = find.ancestor(
-        of: find.text(
-          kDashboardWidgetSpecs[DashboardWidgetId.goals]!.title,
-        ),
-        matching: find.byType(Card),
-      );
+      final row = await _revealRow(tester, DashboardWidgetId.goals);
       await tester.tap(
         find.descendant(of: row, matching: find.byType(Switch)),
       );
@@ -186,16 +203,17 @@ void main() {
       expect(
         find.descendant(
           of: rowFor(DashboardWidgetId.kpis),
-          matching: find.byType(SegmentedButton<int>),
+          matching: find.byType(Slider),
         ),
         findsNothing,
       );
+      // Two: width and height.
       expect(
         find.descendant(
           of: rowFor(DashboardWidgetId.trend),
-          matching: find.byType(SegmentedButton<int>),
+          matching: find.byType(Slider),
         ),
-        findsOneWidget,
+        findsNWidgets(2),
       );
     });
 
@@ -209,15 +227,15 @@ void main() {
         matching: find.byType(Card),
       );
       expect(
-        find.descendant(of: row, matching: find.byType(SegmentedButton<int>)),
-        findsOneWidget,
+        find.descendant(of: row, matching: find.byType(Slider)),
+        findsNWidgets(2),
       );
 
       await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
       await tester.pumpAndSettle();
 
       expect(
-        find.descendant(of: row, matching: find.byType(SegmentedButton<int>)),
+        find.descendant(of: row, matching: find.byType(Slider)),
         findsNothing,
       );
     });
@@ -227,13 +245,11 @@ void main() {
       await tester.pumpWidget(_app(db));
       await tester.pumpAndSettle();
 
-      final row = find.ancestor(
-        of: find.text(kDashboardWidgetSpecs[DashboardWidgetId.trend]!.title),
-        matching: find.byType(Card),
+      // Drag the width slider all the way right: full width.
+      final slider = find.byKey(
+        Key('customize-width-${DashboardWidgetId.trend.key}'),
       );
-      await tester.tap(
-        find.descendant(of: row, matching: find.widgetWithText(Row, 'Full')),
-      );
+      await tester.drag(slider, const Offset(500, 0));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await tester.pumpAndSettle();
@@ -243,7 +259,7 @@ void main() {
       );
       expect(
         saved.slots.firstWhere((s) => s.id == DashboardWidgetId.trend).span,
-        3,
+        DashboardLayout.maxSpan,
       );
     });
 
@@ -293,10 +309,7 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      final row = find.ancestor(
-        of: find.text(kDashboardWidgetSpecs[DashboardWidgetId.goals]!.title),
-        matching: find.byType(Card),
-      );
+      final row = await _revealRow(tester, DashboardWidgetId.goals);
       await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.close));
