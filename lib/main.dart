@@ -1,11 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'core/utils/storage_persistence.dart';
 import 'domain/services/recurring_transaction_service.dart';
 import 'providers/database_provider.dart';
 
 void main() {
+  // Fire and forget. On web this asks the browser not to evict the database
+  // when disk runs low; on native it is a no-op. The answer never gates the
+  // UI — a browser that refuses still works, the data is just evictable.
+  unawaited(requestPersistentStorage());
+
   runApp(const ProviderScope(child: _AppRunner()));
 }
 
