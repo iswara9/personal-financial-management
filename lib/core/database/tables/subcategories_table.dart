@@ -20,8 +20,7 @@ class SubcategoriesTable extends Table {
   @override
   Set<Column> get primaryKey => {subcategoryId};
 
-  @override
-  List<Set<Column>> get uniqueColumns => [
-        {categoryId, name},
-      ];
+  // Uniqueness of (category_id, LOWER(name)) is enforced by the
+  // ux_subcategories_category_name index in AppDatabase._createIndexes.
+  // See the note in [CategoriesTable] for why it is not a table constraint.
 }

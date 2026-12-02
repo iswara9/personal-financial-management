@@ -11,7 +11,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:finlife/core/database/app_database.dart';
-import 'package:finlife/core/models/provider_types.dart';
 import 'package:finlife/features/dashboard/dashboard_screen.dart';
 import 'package:finlife/features/dashboard/spending_allocation_section.dart';
 import 'package:finlife/providers/database_provider.dart';

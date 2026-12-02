@@ -57,7 +57,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(QueryExecutor executor) : super(executor);
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -70,6 +70,8 @@ class AppDatabase extends _$AppDatabase {
           await _seedSettings();
           await _seedCategories();
           await _seedSubcategories();
+          // After seeding: the seeds are the taxonomy these indexes constrain.
+          await _createTaxonomyIndexes();
         },
         onUpgrade: (m, from, to) async {
           if (from < 2) {
@@ -89,6 +91,9 @@ class AppDatabase extends _$AppDatabase {
             await customStatement('DROP VIEW IF EXISTS v_goal_progress');
             await customStatement('DROP VIEW IF EXISTS v_instrument_balance');
 
+            // TableMigration is drift-experimental, but rebuilding the table
+            // is what makes transaction_id nullable; pinned drift version.
+            // ignore: experimental_member_use
             await m.alterTable(TableMigration(investmentRecordsTable));
 
             await _createIndexes();
@@ -131,6 +136,12 @@ class AppDatabase extends _$AppDatabase {
           if (from < 11) {
             await _addBucketListBudgetColumn();
             await _createViews();
+          }
+          if (from < 12) {
+            // The taxonomy unique indexes. Declared since v1 as
+            // `uniqueColumns` on the table classes, which drift never reads,
+            // so they were never actually created — see CategoriesTable.
+            await _createTaxonomyIndexes();
           }
         },
         beforeOpen: (details) async {
@@ -177,6 +188,7 @@ class AppDatabase extends _$AppDatabase {
           await _repair('bucket list budget column', _addBucketListBudgetColumn);
           await _repair('indexes', _createIndexes);
           await _repair('bucket list indexes', _createBucketListIndexes);
+          await _repair('taxonomy indexes', _createTaxonomyIndexes);
           await _repair('views', _createViews);
           await _repair('triggers', _createTriggers);
         },
@@ -307,6 +319,67 @@ class AppDatabase extends _$AppDatabase {
         ON investment_records(transaction_id)
         WHERE transaction_id IS NOT NULL
     ''');
+  }
+
+  /// Uniqueness for the category taxonomy.
+  ///
+  /// The importer can auto-create a category or subcategory and guards against
+  /// duplicates with a LOWER(name) lookup before inserting. These indexes are
+  /// what make that guard enforceable rather than merely conventional, so a
+  /// future code path cannot slip a duplicate past it.
+  ///
+  /// LOWER(name) matches the importer's comparison exactly: without it the
+  /// database would accept "Groceries" alongside "groceries" while the app
+  /// treats them as the same category.
+  ///
+  /// Kept out of [_createIndexes] for the same reason as
+  /// [_createBucketListIndexes]: that one runs inside the v4 step, against a
+  /// v3 database where `categories` need not exist yet, and one failing
+  /// CREATE INDEX there would abort the whole upgrade.
+  Future<void> _createTaxonomyIndexes() async {
+    await _createUniqueIndexIfClean(
+      index: 'ux_categories_name_type',
+      table: 'categories',
+      columns: 'LOWER(name), type',
+    );
+    await _createUniqueIndexIfClean(
+      index: 'ux_subcategories_category_name',
+      table: 'subcategories',
+      columns: 'category_id, LOWER(name)',
+    );
+  }
+
+  /// Creates a unique index, but only if the data already satisfies it.
+  ///
+  /// These indexes landed after the app shipped, so a database in the field
+  /// may already hold rows that violate them. Adding the index to a dirty
+  /// table throws, and this runs on the upgrade path — an uncaught throw there
+  /// would leave the app unable to open at all. A missing index only costs the
+  /// extra enforcement, so skipping is strictly better than failing: the
+  /// application-level guard in the importer still holds either way.
+  Future<void> _createUniqueIndexIfClean({
+    required String index,
+    required String table,
+    required String columns,
+  }) async {
+    // PRAGMA returns no rows for a missing table, which old schemas have.
+    if ((await _columnsOf(table)).isEmpty) return;
+
+    final duplicates = await customSelect(
+      'SELECT 1 FROM $table GROUP BY $columns HAVING COUNT(*) > 1 LIMIT 1',
+    ).get();
+    if (duplicates.isNotEmpty) {
+      // ignore: avoid_print
+      print(
+        'FinLife schema: skipping $index — $table already holds rows that '
+        'would violate it. Deduplicate ($columns) to enable the constraint.',
+      );
+      return;
+    }
+
+    await customStatement(
+      'CREATE UNIQUE INDEX IF NOT EXISTS $index ON $table($columns)',
+    );
   }
 
   /// Kept out of [_createIndexes] because that runs inside the v4 step too,

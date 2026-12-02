@@ -1,7 +1,6 @@
 import 'package:drift/drift.dart';
 
 import '../app_database.dart';
-import '../tables/goals_table.dart';
 import '../views/goal_progress_view.dart';
 import '../../models/provider_types.dart';
 

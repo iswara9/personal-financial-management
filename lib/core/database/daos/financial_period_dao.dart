@@ -1,7 +1,6 @@
 import 'package:drift/drift.dart';
 
 import '../app_database.dart';
-import '../tables/financial_periods_table.dart';
 import '../../utils/date_formatter.dart';
 import '../../utils/period_calculator.dart';
 

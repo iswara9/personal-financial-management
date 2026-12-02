@@ -21,6 +21,9 @@ class BucketListDao extends DatabaseAccessor<AppDatabase> {
   Future<void> _ensureSchema() => _schemaReady ??= _buildSchema();
 
   Future<void> _buildSchema() async {
+    // createMigrator is drift-internal, but it is the only way to emit the
+    // CREATE TABLE IF NOT EXISTS this repair needs; see the doc above.
+    // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
     final migrator = db.createMigrator(); // emits IF NOT EXISTS
     await migrator.createTable(db.bucketListsTable);
     await migrator.createTable(db.bucketListItemsTable);

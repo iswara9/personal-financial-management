@@ -1,8 +1,6 @@
 import 'package:drift/drift.dart';
 
 import '../app_database.dart';
-import '../tables/investment_records_table.dart';
-import '../tables/investments_table.dart';
 import '../views/instrument_balance_view.dart';
 import '../../models/provider_types.dart';
 

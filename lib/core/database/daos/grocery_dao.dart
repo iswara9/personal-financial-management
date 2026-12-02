@@ -16,8 +16,11 @@ class GroceryDao extends DatabaseAccessor<AppDatabase> {
   /// beforeOpen cannot repair on a connection opened before this code shipped.
   /// createTable is IF NOT EXISTS, so this is one cheap no-op per session on a
   /// healthy database.
-  Future<void> _ensureTable() =>
-      _tableReady ??= db.createMigrator().createTable(db.groceryItemsTable);
+  // createMigrator is drift-internal, but it is the only way to emit the
+  // CREATE TABLE IF NOT EXISTS this repair needs; see the doc above.
+  Future<void> _ensureTable() => _tableReady ??=
+      // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
+      db.createMigrator().createTable(db.groceryItemsTable);
 
   GroceryItem _map(GroceryItemsTableData r) => GroceryItem(
         groceryItemId: r.groceryItemId,

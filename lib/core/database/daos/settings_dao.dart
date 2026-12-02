@@ -1,7 +1,6 @@
 import 'package:drift/drift.dart';
 
 import '../app_database.dart';
-import '../tables/settings_table.dart';
 
 class SettingsDao extends DatabaseAccessor<AppDatabase> {
   SettingsDao(super.db);

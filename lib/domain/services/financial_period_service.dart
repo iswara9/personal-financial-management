@@ -1,5 +1,4 @@
 import '../../core/database/app_database.dart';
-import '../../core/database/tables/financial_periods_table.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../core/utils/period_calculator.dart';
 

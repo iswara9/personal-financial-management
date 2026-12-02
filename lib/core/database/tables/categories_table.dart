@@ -24,8 +24,10 @@ class CategoriesTable extends Table {
   @override
   Set<Column> get primaryKey => {categoryId};
 
-  @override
-  List<Set<Column>> get uniqueColumns => [
-        {name, type},
-      ];
+  // Uniqueness of (LOWER(name), type) is enforced by the
+  // ux_categories_name_type index in AppDatabase._createIndexes, not here.
+  // Drift's table-level hook is `uniqueKeys`; this class previously declared
+  // `uniqueColumns`, which drift never reads, so the constraint was silently
+  // absent from the generated schema. The index also applies to databases
+  // created before it existed, which a table constraint would not.
 }

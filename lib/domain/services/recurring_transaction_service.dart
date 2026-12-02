@@ -2,11 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/database/app_database.dart';
-import '../../core/database/tables/investment_records_table.dart';
-import '../../core/database/tables/recurring_transactions_table.dart';
-import '../../core/database/tables/transactions_table.dart';
 import '../../core/utils/date_formatter.dart';
-import '../../core/utils/period_calculator.dart';
 import 'financial_period_service.dart';
 import 'goal_auto_complete_service.dart';
 

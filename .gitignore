@@ -56,3 +56,26 @@ web/drift_worker.js.deps
 
 # Scratch
 custom_lint.log
+
+# ── Never commit: secrets and real household data ────────────────────────────
+# This repository is public. These patterns are a backstop so an accidental
+# `git add -A` cannot publish signing keys, credentials, or an actual database
+# full of transactions.
+*.env
+.env*
+key.properties
+*.keystore
+*.jks
+*.p12
+*.pem
+secrets.*
+service-account*.json
+# App data: a live Drift database or an exported ledger.
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+# Spreadsheet exports/imports hold real amounts.
+*.xlsx
+*.xls
