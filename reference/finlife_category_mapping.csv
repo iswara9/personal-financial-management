@@ -1,0 +1,35 @@
+old_subcategory,old_category,new_category,new_subcategory,note
+Groceries,Food & Beverages,Living Expenses,Groceries & Home Meal,
+Dining Out,Food & Beverages,Entertainment,Dining Out,
+Food Delivery,Food & Beverages,Entertainment,Dining Out,merged into Dining Out
+Snacks & Coffee,Food & Beverages,Entertainment,Snack,
+Fuel,Transportation,Transportation,Fuel / Gas,
+Parking & Toll,Transportation,Transportation,Toll & Parking,
+Public Transport,Transportation,Transportation,Public Transportation,
+Ride-hailing,Transportation,Transportation,Public Transportation,you treat Gojek/Grab as commuting
+Vehicle Maintenance,Transportation,Transportation,Car & Motorcycle Maintenance,
+Kids Education,Family,Kids & Education,School Fees,
+Childcare,Family,Kids & Education,Childcare,
+Family Events,Family,Gifts,For Common Events,CHECK - could also be Weekend Activity
+Allowance,Family,Living Expenses,Household Allowance,
+Medicine,Health & Development,Health & Development,Doctor Visits & Medicine,
+Doctor / Hospital,Health & Development,Health & Development,Doctor Visits & Medicine,merged with Medicine
+Gym & Fitness,Health & Development,Health & Development,Gym & Fitness,
+Self Development,Health & Development,Health & Development,Courses,
+Insurance,Health & Development,Health & Development,Life Insurance,
+Electricity,Utilities,Home & Utilities,Electricity,
+Water,Utilities,Other Expense,,NO HOME - you use well water. Reassign if any rows exist
+Internet & Phone,Utilities,Home & Utilities,Home Internet,split Mobile / Pulsa out by hand if needed
+Streaming & Apps,Utilities,Other Expense,,NO HOME - subscriptions are employer-covered now
+Income Tax,Tax & Charity,Tax & Charity,,category only - no Income Tax subcategory any more
+Zakat / Infaq,Tax & Charity,Tax & Charity,Zakat,
+Donation,Tax & Charity,Tax & Charity,Sedekah,
+Movies & Shows,Entertainment,Entertainment,Weekend Activity,
+Shopping,Entertainment,Entertainment,,CHECK - split between Clothing & Footwear / Electronics & Gadgets
+Games & Hobbies,Entertainment,Entertainment,Weekend Activity,
+Travel & Vacation,Entertainment,Entertainment,Holiday Activity,
+Project Payment,Freelance,Freelance,Project Payment,income - unchanged
+Consultation,Freelance,Freelance,Consultation,income - unchanged
+Royalties,Freelance,Freelance,Royalties,income - unchanged
+Sales Revenue,Business,Business,Sales Revenue,income - unchanged
+Service Revenue,Business,Business,Service Revenue,income - unchanged

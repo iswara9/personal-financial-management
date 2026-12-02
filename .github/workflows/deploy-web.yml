@@ -1,0 +1,62 @@
+name: Deploy web to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time; a newer push supersedes one still queued.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      # Built here rather than trusted from the repo, so the worker can never
+      # drift out of step with the drift version in pubspec.lock.
+      - name: Compile the drift web worker
+        run: dart compile js tool/web_worker_entry.dart -o web/drift_worker.js -O2
+
+      # Project pages are served from https://<owner>.github.io/<repo>/, so
+      # every asset URL needs that prefix. GITHUB_REPOSITORY is "owner/repo";
+      # "#*/" strips the owner, keeping this independent of the repo name.
+      # Deploying to a user site (<owner>.github.io) instead? Use --base-href "/".
+      - name: Build web
+        run: flutter build web --release --base-href "/${GITHUB_REPOSITORY#*/}/"
+
+      # FinLife routes with a URL hash, so this is only insurance against a
+      # future switch to path URLs, where a refresh on a deep link 404s.
+      - name: SPA fallback
+        run: cp build/web/index.html build/web/404.html
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

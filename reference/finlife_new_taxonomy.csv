@@ -1,0 +1,50 @@
+category,subcategory,bucket
+Transportation,Fuel / Gas,NEEDS
+Transportation,Public Transportation,NEEDS
+Transportation,Car & Motorcycle Maintenance,NEEDS
+Transportation,Toll & Parking,NEEDS
+Tax & Charity,Zakat,NEEDS
+Tax & Charity,Sedekah,NEEDS
+Tax & Charity,Housing Tax,NEEDS
+Tax & Charity,Vehicle Tax,NEEDS
+Home & Utilities,Electricity,NEEDS
+Home & Utilities,Home Internet,NEEDS
+Home & Utilities,Mobile / Pulsa,NEEDS
+Home & Utilities,Home Maintenance,NEEDS
+Home & Utilities,Neighborhood & Security Fees,NEEDS
+Home & Utilities,Domestic Assistant,NEEDS
+Living Expenses,Groceries & Home Meal,NEEDS
+Living Expenses,Office Meal,NEEDS
+Living Expenses,Household Allowance,NEEDS
+Living Expenses,Clothing & Footwear,NEEDS
+Living Expenses,Stationery & Office Supplies,NEEDS
+Living Expenses,Admin / Transfer Fee,NEEDS
+Health & Development,Life Insurance,NEEDS
+Health & Development,Vitamin,NEEDS
+Health & Development,Doctor Visits & Medicine,NEEDS
+Health & Development,Gym & Fitness,NEEDS
+Health & Development,Courses,NEEDS
+Health & Development,Books,NEEDS
+Family Support,Father's Reserve Fund,NEEDS
+Family Support,Father's Allowance,NEEDS
+Family Support,Other,NEEDS
+Kids & Education,School Fees,NEEDS
+Kids & Education,Childcare,NEEDS
+Kids & Education,Kids Supplies,NEEDS
+Entertainment,Dining Out,WANTS
+Entertainment,Snack,WANTS
+Entertainment,Holiday Activity,WANTS
+Entertainment,Weekend Activity,WANTS
+Entertainment,Personal Treatment,WANTS
+Entertainment,Electronics & Gadgets,WANTS
+Entertainment,Sports & Fitness Equipment,WANTS
+Gifts,For Relatives,WANTS
+Gifts,For Common Events,WANTS
+Other Expense,,
+Salary,,INCOME
+Freelance,Project Payment,INCOME
+Freelance,Consultation,INCOME
+Freelance,Royalties,INCOME
+Business,Sales Revenue,INCOME
+Business,Service Revenue,INCOME
+Other Income,,INCOME
