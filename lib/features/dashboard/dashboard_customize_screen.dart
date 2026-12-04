@@ -106,6 +106,12 @@ class _DashboardCustomizeScreenState
               ),
               Expanded(
                 child: ReorderableListView.builder(
+                  // Each row already carries its own handle on the left. Left
+                  // on, this adds Flutter's desktop one — a bare Icons
+                  // .drag_handle — at the trailing edge as well, so every row
+                  // showed two handles and the second one looked like a
+                  // stray equals sign floating under the switch.
+                  buildDefaultDragHandles: false,
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
                   itemCount: layout.slots.length,
                   onReorder: (oldIndex, newIndex) => setState(
