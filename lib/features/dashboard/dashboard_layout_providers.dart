@@ -36,6 +36,26 @@ class DashboardLayoutNotifier extends AsyncNotifier<DashboardLayout> {
   Future<void> resetToDefaults() => save(DashboardLayout.defaults());
 }
 
+/// The arrangement currently being dragged, or null when nothing is.
+///
+/// Resizing a card on the dashboard reflows its whole band — widths are flex
+/// factors and the height belongs to the row, not the card — so the preview
+/// cannot live inside the card being dragged. It stands in for the stored
+/// layout while the drag lasts and is cleared when the result is saved, which
+/// also keeps a drag that is still in flight out of the database.
+class DashboardLayoutDragNotifier extends Notifier<DashboardLayout?> {
+  @override
+  DashboardLayout? build() => null;
+
+  /// Shows [layout] in place of the stored one; null hands the page back.
+  void show(DashboardLayout? layout) => state = layout;
+}
+
+final dashboardLayoutDragProvider =
+    NotifierProvider<DashboardLayoutDragNotifier, DashboardLayout?>(
+  DashboardLayoutDragNotifier.new,
+);
+
 final dashboardLayoutProvider =
     AsyncNotifierProvider<DashboardLayoutNotifier, DashboardLayout>(
   DashboardLayoutNotifier.new,

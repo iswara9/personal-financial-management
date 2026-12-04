@@ -282,6 +282,11 @@ class DashboardLayout {
   /// section set to a sixth simply renders at that minimum.
   static const int maxSpan = 6;
 
+  /// Heights snap to this, whether they come from the editor's slider or from
+  /// dragging a card's bottom edge, so both produce round numbers instead of
+  /// 473 and a value set one way can be reached again by the other.
+  static const double heightStep = 20;
+
   /// Steps offered in the editor, widest-last, with how each reads to a user.
   static const Map<int, String> spanLabels = {
     1: 'One sixth',

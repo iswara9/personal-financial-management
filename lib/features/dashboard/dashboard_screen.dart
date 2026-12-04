@@ -115,13 +115,16 @@ class _DashboardBody extends ConsumerWidget {
     // settings table and resolves in a frame or two, and flashing a loader
     // over the whole dashboard every time it rebuilds would be worse than
     // briefly showing the arrangement it shipped with.
-    final layout =
+    final stored =
         ref.watch(dashboardLayoutProvider).value ?? DashboardLayout.defaults();
+    // A resize in progress stands in for the stored arrangement, so the whole
+    // page reflows under the pointer instead of only the card being dragged.
+    final layout = ref.watch(dashboardLayoutDragProvider) ?? stored;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= 900) {
-          return _buildWide(context, constraints, layout);
+          return _buildWide(context, constraints, layout, ref);
         }
         return _buildNarrow(context, layout);
       },
@@ -290,8 +293,48 @@ class _DashboardBody extends ConsumerWidget {
     BuildContext context,
     BoxConstraints constraints,
     DashboardLayout layout,
+    WidgetRef ref,
   ) {
     final theme = Theme.of(context);
+
+    // ── Resizing from the page itself ──────────────────────────────────
+    // Each preview replaces the whole layout rather than mutating a slot,
+    // because a width change repacks the bands: widening one card can push
+    // another onto the next row, and that has to be visible while dragging
+    // rather than appearing when the pointer is released.
+    // Each preview composes onto the one before it rather than onto the
+    // layout this build closed over. Dragging the corner calls both within a
+    // single pointer event, before any rebuild, so a preview built from the
+    // build-time layout would discard whichever change was written first.
+    DashboardLayout base() => ref.read(dashboardLayoutDragProvider) ?? layout;
+
+    void previewSpan(DashboardWidgetId id, int span) {
+      final next = base();
+      ref.read(dashboardLayoutDragProvider.notifier).show(
+            next.replace(
+              next.slots.firstWhere((s) => s.id == id).copyWith(span: span),
+            ),
+          );
+    }
+
+    void previewHeight(List<DashboardWidgetId> ids, double height) {
+      var next = base();
+      // The row is the unit of height, so every member takes the new one.
+      // See the note on _ResizeGrips.
+      for (final id in ids) {
+        next = next.replace(
+          next.slots.firstWhere((s) => s.id == id).copyWith(height: height),
+        );
+      }
+      ref.read(dashboardLayoutDragProvider.notifier).show(next);
+    }
+
+    void commitResize() {
+      final pending = ref.read(dashboardLayoutDragProvider);
+      if (pending == null) return;
+      ref.read(dashboardLayoutDragProvider.notifier).show(null);
+      ref.read(dashboardLayoutProvider.notifier).save(pending);
+    }
 
     // Widths are stored in sixths of a row. The grid itself never changes —
     // what changes with the window is how narrow a card is allowed to get.
@@ -327,6 +370,13 @@ class _DashboardBody extends ConsumerWidget {
         );
       }
 
+      // A height the user set is used as given; only shipped defaults stretch
+      // to fill a tall window. See DashboardBand.hasExplicitHeight. The grips
+      // start from this rather than from the stored number, so grabbing the
+      // bottom edge of a default-height card does not jump by the scaling.
+      final bandHeight =
+          band.hasExplicitHeight ? band.height! : scaled(band.height!);
+
       final children = <Widget>[];
       var used = 0;
       for (final slot in band.slots) {
@@ -338,9 +388,24 @@ class _DashboardBody extends ConsumerWidget {
         children.add(
           Expanded(
             flex: cost,
-            child: spec.fillsHeight
-                ? section
-                : SingleChildScrollView(child: section),
+            child: _ResizeGrips(
+              id: slot.id,
+              cellWidth: cell,
+              gap: _gap,
+              span: slot.span.clamp(1, columns),
+              minSpan: minSpan,
+              maxSpan: columns,
+              height: bandHeight,
+              minHeight: spec.minHeight,
+              maxHeight: spec.maxHeight,
+              onSpan: (next) => previewSpan(slot.id, next),
+              onHeight: (next) =>
+                  previewHeight([for (final s in band.slots) s.id], next),
+              onCommit: commitResize,
+              child: spec.fillsHeight
+                  ? section
+                  : SingleChildScrollView(child: section),
+            ),
           ),
         );
       }
@@ -356,11 +421,7 @@ class _DashboardBody extends ConsumerWidget {
       return Padding(
         padding: const EdgeInsets.fromLTRB(_hPadding, 0, _hPadding, _gap),
         child: SizedBox(
-          // A height the user set is used as given; only shipped defaults
-          // stretch to fill a tall window. See DashboardBand.hasExplicitHeight.
-          height: band.hasExplicitHeight
-              ? band.height!
-              : scaled(band.height!),
+          height: bandHeight,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: children,
@@ -2578,6 +2639,269 @@ class _InvestmentSummarySection extends ConsumerWidget {
         const SizedBox(height: 12),
         if (fillHeight) Expanded(child: content) else content,
       ],
+    );
+  }
+}
+
+// ── Resize grips ─────────────────────────────────────────────────────────────
+
+/// Drag-to-resize edges on a dashboard card.
+///
+/// Width and height are already per-section values the editor can set, so this
+/// adds no model — it writes the same two numbers from a gesture instead of a
+/// slider, which is what makes resizing on the page itself a small change.
+///
+/// Two things are worth knowing about the behaviour:
+///
+///   * **The bottom edge resizes the row, not the card.** Cards in a band are
+///     stretched to a common height, so the height belongs to the row. A drag
+///     that set only the dragged card's height would do nothing at all unless
+///     that card happened to be the tallest in its band, which is the kind of
+///     control that feels broken. So it sets every member of the band.
+///   * **The grips exist only while the pointer is over the card.** Not just
+///     hidden — not built. An invisible drag target along the bottom edge
+///     would swallow the vertical drag that scrolls the page on a touch
+///     screen, and a touch screen never sends the hover that creates them.
+class _ResizeGrips extends StatefulWidget {
+  final Widget child;
+
+  /// Only so the three grips can be found by key.
+  final DashboardWidgetId id;
+
+  /// Width of one grid column in pixels, and the gap between cards, so a
+  /// horizontal drag can be turned into whole columns.
+  final double cellWidth;
+  final double gap;
+
+  /// The span this card is stored with, and the range a drag may reach. The
+  /// floor is the window's, not 1: dragging is direct manipulation, so it
+  /// offers the widths that this window can actually show.
+  final int span;
+  final int minSpan;
+  final int maxSpan;
+
+  /// The height of the band, and the range the dragged section allows.
+  final double height;
+  final double minHeight;
+  final double maxHeight;
+
+  final ValueChanged<int> onSpan;
+  final ValueChanged<double> onHeight;
+
+  /// Called once when the drag ends, to persist what the previews showed.
+  final VoidCallback onCommit;
+
+  const _ResizeGrips({
+    required this.child,
+    required this.id,
+    required this.cellWidth,
+    required this.gap,
+    required this.span,
+    required this.minSpan,
+    required this.maxSpan,
+    required this.height,
+    required this.minHeight,
+    required this.maxHeight,
+    required this.onSpan,
+    required this.onHeight,
+    required this.onCommit,
+  });
+
+  @override
+  State<_ResizeGrips> createState() => _ResizeGripsState();
+}
+
+class _ResizeGripsState extends State<_ResizeGrips> {
+  /// How wide the invisible drag target along each edge is. Big enough to hit
+  /// without aiming, small enough not to eat clicks meant for the card.
+  static const double _hit = 10;
+
+  bool _hovering = false;
+  bool _draggingWidth = false;
+  bool _draggingHeight = false;
+
+  int _startSpan = 1;
+  double _startHeight = 0;
+  double _dx = 0;
+  double _dy = 0;
+
+  bool get _dragging => _draggingWidth || _draggingHeight;
+  bool get _visible => _hovering || _dragging;
+
+  void _beginWidth() {
+    _startSpan = widget.span;
+    _dx = 0;
+    setState(() => _draggingWidth = true);
+  }
+
+  void _beginHeight() {
+    _startHeight = widget.height;
+    _dy = 0;
+    setState(() => _draggingHeight = true);
+  }
+
+  void _updateWidth(double delta) {
+    _dx += delta;
+    // One column costs its own width plus the gap that follows it.
+    final step = widget.cellWidth + widget.gap;
+    if (step <= 0) return;
+    final next = (_startSpan + (_dx / step).round())
+        .clamp(widget.minSpan, widget.maxSpan);
+    if (next != widget.span) widget.onSpan(next);
+  }
+
+  void _updateHeight(double delta) {
+    _dy += delta;
+    final raw = _startHeight + _dy;
+    final snapped =
+        (raw / DashboardLayout.heightStep).round() * DashboardLayout.heightStep;
+    final next = snapped.clamp(widget.minHeight, widget.maxHeight);
+    if (next != widget.height) widget.onHeight(next);
+  }
+
+  void _end() {
+    final wasDragging = _dragging;
+    setState(() {
+      _draggingWidth = false;
+      _draggingHeight = false;
+    });
+    if (wasDragging) widget.onCommit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final accent = cs.primary;
+
+    Widget pill({required bool vertical, required bool active}) => Center(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            width: vertical ? 4 : 30,
+            height: vertical ? 30 : 4,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: active ? 0.9 : 0.35),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        );
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovering = true),
+      onExit: (_) => setState(() => _hovering = false),
+      child: Stack(
+        children: [
+          Positioned.fill(child: widget.child),
+          if (_visible) ...[
+            // ── Width: the right edge ───────────────────────────────────
+            Positioned(
+              top: 12,
+              bottom: 12,
+              right: 0,
+              width: _hit,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                child: GestureDetector(
+                  key: Key('resize-width-${widget.id.key}'),
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: (_) => _beginWidth(),
+                  onHorizontalDragUpdate: (d) => _updateWidth(d.delta.dx),
+                  onHorizontalDragEnd: (_) => _end(),
+                  onHorizontalDragCancel: _end,
+                  child: pill(vertical: true, active: _draggingWidth),
+                ),
+              ),
+            ),
+            // ── Height: the bottom edge ─────────────────────────────────
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 0,
+              height: _hit,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeUpDown,
+                child: GestureDetector(
+                  key: Key('resize-height-${widget.id.key}'),
+                  behavior: HitTestBehavior.opaque,
+                  onVerticalDragStart: (_) => _beginHeight(),
+                  onVerticalDragUpdate: (d) => _updateHeight(d.delta.dy),
+                  onVerticalDragEnd: (_) => _end(),
+                  onVerticalDragCancel: _end,
+                  child: pill(vertical: false, active: _draggingHeight),
+                ),
+              ),
+            ),
+            // ── Both at once: the corner ────────────────────────────────
+            Positioned(
+              right: 0,
+              bottom: 0,
+              width: _hit + 6,
+              height: _hit + 6,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeUpLeftDownRight,
+                child: GestureDetector(
+                  key: Key('resize-corner-${widget.id.key}'),
+                  behavior: HitTestBehavior.opaque,
+                  onPanStart: (_) {
+                    _beginWidth();
+                    _beginHeight();
+                  },
+                  onPanUpdate: (d) {
+                    _updateWidth(d.delta.dx);
+                    _updateHeight(d.delta.dy);
+                  },
+                  onPanEnd: (_) => _end(),
+                  onPanCancel: _end,
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: accent.withValues(
+                          alpha: _draggingWidth && _draggingHeight ? 0.9 : 0.35,
+                        ),
+                        borderRadius: const BorderRadius.only(
+                          bottomRight: Radius.circular(4),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          // ── What the drag is currently setting ────────────────────────
+          // A card resizes by a column or by 20px at a time, and the result
+          // is not readable from the card itself mid-drag, so the number
+          // being chosen is shown while it is being chosen.
+          if (_dragging)
+            Positioned(
+              top: 6,
+              right: 6,
+              child: IgnorePointer(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    _draggingWidth && _draggingHeight
+                        ? '${DashboardLayout.labelForSpan(widget.span)}'
+                            ' · ${widget.height.round()} px'
+                        : _draggingWidth
+                            ? DashboardLayout.labelForSpan(widget.span)
+                            : '${widget.height.round()} px',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: cs.onPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

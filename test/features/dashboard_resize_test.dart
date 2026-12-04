@@ -20,6 +20,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -929,6 +930,220 @@ void main() {
       expect(list.height, greaterThan(500));
       expect(find.text('Logam Mulia Antam'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  // ── TC-RS-009: resizing from the dashboard itself ─────────────────────────
+
+  group('TC-RS-009 — cards resize by dragging their edges', () {
+    // The grips write the same two numbers the editor's sliders do, so what
+    // is pinned here is the wiring: that they are not reachable without a
+    // pointer over the card, that a drag lands on the stored layout, and that
+    // the height drag takes the whole row, which is the one place the gesture
+    // and the model do not map one to one.
+
+    /// Puts a mouse over [title]'s card, which is what builds the grips.
+    Future<void> hover(WidgetTester tester, String title) async {
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text(title)));
+      await tester.pumpAndSettle();
+    }
+
+    Future<DashboardLayout> storedLayout(AppDatabase db) async =>
+        DashboardLayout.decode(
+          await db.settingsDao.getValue(kDashboardLayoutSettingKey),
+        );
+
+    testWidgets('the grips do not exist until a pointer is over the card',
+        (tester) async {
+      final db = _openTestDb();
+      await _seed(db);
+      await db.settingsDao.setValue(
+        kDashboardLayoutSettingKey,
+        _only([DashboardWidgetId.trend], span: 2).encode(),
+      );
+      await _pumpAndMeasure(tester, db);
+
+      // Not merely invisible: an always-present drag target along the bottom
+      // edge would swallow the vertical drag that scrolls the page, and a
+      // touch screen never sends the hover that would create one.
+      expect(find.byKey(const Key('resize-width-trend')), findsNothing);
+      expect(find.byKey(const Key('resize-height-trend')), findsNothing);
+
+      await hover(tester, 'Trend');
+      expect(find.byKey(const Key('resize-width-trend')), findsOneWidget);
+      expect(find.byKey(const Key('resize-height-trend')), findsOneWidget);
+      expect(find.byKey(const Key('resize-corner-trend')), findsOneWidget);
+    });
+
+    testWidgets('dragging the right edge widens the card by whole columns',
+        (tester) async {
+      final db = _openTestDb();
+      await _seed(db);
+      await db.settingsDao.setValue(
+        kDashboardLayoutSettingKey,
+        _only([DashboardWidgetId.trend], span: 2).encode(),
+      );
+      await _pumpAndMeasure(tester, db);
+      await hover(tester, 'Trend');
+
+      // At 1440 a column is (1440 - 48 padding - 70 gaps) / 6 = 220.3, and a
+      // column costs its own width plus the gap that follows it.
+      const step = (1440 - 48 - 14 * 5) / 6 + 14;
+      await tester.drag(
+        find.byKey(const Key('resize-width-trend')),
+        const Offset(step * 2, 0),
+      );
+      await tester.pumpAndSettle();
+
+      expect(_slotOf(await storedLayout(db), DashboardWidgetId.trend).span, 4);
+    });
+
+    testWidgets('a drag cannot take a card below what this window can show',
+        (tester) async {
+      final db = _openTestDb();
+      await _seed(db);
+      await db.settingsDao.setValue(
+        kDashboardLayoutSettingKey,
+        _only([DashboardWidgetId.trend], span: 4).encode(),
+      );
+      await _pumpAndMeasure(tester, db);
+      await hover(tester, 'Trend');
+
+      // Dragging is direct manipulation, so it offers the widths this window
+      // can actually render: at 1440 a column is 220 and the 360 minimum card
+      // needs two of them. The editor's slider still reaches a sixth, for
+      // setting a width meant for a wider monitor.
+      await tester.drag(
+        find.byKey(const Key('resize-width-trend')),
+        const Offset(-2000, 0),
+      );
+      await tester.pumpAndSettle();
+
+      expect(_slotOf(await storedLayout(db), DashboardWidgetId.trend).span, 2);
+    });
+
+    testWidgets('dragging the bottom edge sets the height of the whole row',
+        (tester) async {
+      final db = _openTestDb();
+      await _seed(db);
+      await db.settingsDao.setValue(
+        kDashboardLayoutSettingKey,
+        _only(
+          [DashboardWidgetId.trend, DashboardWidgetId.goals],
+          span: 3,
+        ).encode(),
+      );
+      await _pumpAndMeasure(tester, db);
+      await hover(tester, 'Trend');
+
+      await tester.drag(
+        find.byKey(const Key('resize-height-trend')),
+        const Offset(0, 120),
+      );
+      await tester.pumpAndSettle();
+
+      final saved = await storedLayout(db);
+      final trend = _slotOf(saved, DashboardWidgetId.trend).height;
+      final goals = _slotOf(saved, DashboardWidgetId.goals).height;
+
+      // Cards in a band are stretched to a common height, so a drag that set
+      // only the dragged card's height would do nothing unless that card
+      // happened to be the tallest — the row is the unit, and both members
+      // get the new height.
+      expect(trend, isNotNull);
+      expect(goals, trend);
+      // Snapped to the same 20px step the editor's slider uses.
+      expect(trend! % DashboardLayout.heightStep, 0);
+      // Started from what was on screen, not from the stored default.
+      expect(trend, greaterThan(500));
+    });
+
+    testWidgets('a height drag stops at the section floor', (tester) async {
+      final db = _openTestDb();
+      await _seed(db);
+      await db.settingsDao.setValue(
+        kDashboardLayoutSettingKey,
+        _only([DashboardWidgetId.trend], span: 6).encode(),
+      );
+      await _pumpAndMeasure(tester, db);
+      await hover(tester, 'Trend');
+
+      await tester.drag(
+        find.byKey(const Key('resize-height-trend')),
+        const Offset(0, -3000),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        _slotOf(await storedLayout(db), DashboardWidgetId.trend).height,
+        kDashboardWidgetSpecs[DashboardWidgetId.trend]!.minHeight,
+      );
+    });
+
+    testWidgets('the corner changes both at once', (tester) async {
+      final db = _openTestDb();
+      await _seed(db);
+      await db.settingsDao.setValue(
+        kDashboardLayoutSettingKey,
+        _only([DashboardWidgetId.trend], span: 2).encode(),
+      );
+      await _pumpAndMeasure(tester, db);
+      await hover(tester, 'Trend');
+
+      const step = (1440 - 48 - 14 * 5) / 6 + 14;
+      await tester.drag(
+        find.byKey(const Key('resize-corner-trend')),
+        const Offset(step, 80),
+      );
+      await tester.pumpAndSettle();
+
+      final slot = _slotOf(await storedLayout(db), DashboardWidgetId.trend);
+      expect(slot.span, 3);
+      expect(slot.height, isNotNull);
+    });
+
+    testWidgets('the preview is handed back to the stored layout on release',
+        (tester) async {
+      final db = _openTestDb();
+      await _seed(db);
+      await db.settingsDao.setValue(
+        kDashboardLayoutSettingKey,
+        _only([DashboardWidgetId.trend], span: 2).encode(),
+      );
+      final container = ProviderContainer(
+        overrides: [databaseProvider.overrideWithValue(db)],
+      );
+      addTearDown(container.dispose);
+      tester.view.physicalSize = const Size(1440, 810);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: DashboardScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await hover(tester, 'Trend');
+
+      const step = (1440 - 48 - 14 * 5) / 6 + 14;
+      await tester.drag(
+        find.byKey(const Key('resize-width-trend')),
+        const Offset(step, 0),
+      );
+      await tester.pumpAndSettle();
+
+      // A drag still in flight must not be what the rest of the app reads,
+      // and must not outlive the gesture that made it.
+      expect(container.read(dashboardLayoutDragProvider), isNull);
+      expect(
+        _slotOf(await storedLayout(db), DashboardWidgetId.trend).span,
+        3,
+      );
     });
   });
 }

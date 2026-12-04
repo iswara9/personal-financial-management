@@ -98,7 +98,9 @@ class _DashboardCustomizeScreenState
                 child: Text(
                   'Drag to reorder, switch off what you do not want, and set '
                   'the width and height of each section. Width applies on a '
-                  'wide screen; on a phone every section is full width.',
+                  'wide screen; on a phone every section is full width. On a '
+                  "wide screen you can also drag a card's right or bottom "
+                  'edge on the dashboard itself.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                   ),
@@ -262,8 +264,8 @@ class _SizeControls extends StatelessWidget {
 
   const _SizeControls({required this.slot, required this.onChanged});
 
-  /// Heights snap to this, so dragging produces round numbers instead of 473.
-  static const double _heightStep = 20;
+  /// Shared with the resize grips on the dashboard itself.
+  static const double _heightStep = DashboardLayout.heightStep;
 
   @override
   Widget build(BuildContext context) {
