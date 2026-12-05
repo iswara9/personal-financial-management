@@ -405,14 +405,22 @@ class _SidebarItem extends StatelessWidget {
                       : cs.onSurface.withValues(alpha: 0.6),
                 ),
                 const SizedBox(width: 10),
-                Text(
-                  destination.label,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight:
-                        isSelected ? FontWeight.w600 : FontWeight.normal,
-                    color: isSelected
-                        ? cs.primary
-                        : cs.onSurface.withValues(alpha: 0.75),
+                // Flexible, not bare: the sidebar is a fixed width, so a
+                // label only has to grow — a longer name, or the text scale
+                // of someone who has turned it up in their OS — for the row
+                // to overflow. Ellipsising is the right answer either way.
+                Flexible(
+                  child: Text(
+                    destination.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight:
+                          isSelected ? FontWeight.w600 : FontWeight.normal,
+                      color: isSelected
+                          ? cs.primary
+                          : cs.onSurface.withValues(alpha: 0.75),
+                    ),
                   ),
                 ),
               ],
