@@ -19,6 +19,20 @@ Widget _app(AppDatabase db) => ProviderScope(
       child: const MaterialApp(home: DashboardCustomizeScreen()),
     );
 
+/// The editor on a desktop platform.
+///
+/// The platform matters: ReorderableListView only adds its own drag handle
+/// when Theme.of(context).platform is linux, windows or macOS, and a widget
+/// test defaults to android — so a test for that handle passes for the wrong
+/// reason unless it says which platform it is.
+Widget _desktopApp(AppDatabase db) => ProviderScope(
+      overrides: [databaseProvider.overrideWithValue(db)],
+      child: MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: const DashboardCustomizeScreen(),
+      ),
+    );
+
 /// The [Card] standing for [id], scrolled into view first.
 ///
 /// The editor is a `ReorderableListView.builder`, so rows below the viewport
@@ -318,6 +332,90 @@ void main() {
       expect(
         await db.settingsDao.getValue(kDashboardLayoutSettingKey),
         isNull,
+      );
+    });
+  });
+
+  // ── TC-DX-004: one drag handle per row ────────────────────────────────────
+
+  group('TC-DX-004 — a row carries exactly one drag handle', () {
+    // Each row builds its own handle, the six-dot Icons.drag_indicator on the
+    // left. ReorderableListView.buildDefaultDragHandles defaults to true and,
+    // on a desktop platform, stacks a second one — a bare Icons.drag_handle —
+    // over the row at Align(centerEnd). On these rows, which are tall enough
+    // to hold a switch and two sliders, that landed just below the switch
+    // with nothing beside it to say what it was: a floating equals sign.
+
+    testWidgets('Flutter does not add its own handle on a desktop platform',
+        (tester) async {
+      final db = _openTestDb();
+      addTearDown(db.close);
+      await tester.pumpWidget(_desktopApp(db));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.drag_handle), findsNothing);
+    });
+
+    testWidgets('every visible row has one handle, on the left',
+        (tester) async {
+      final db = _openTestDb();
+      addTearDown(db.close);
+      await tester.pumpWidget(_desktopApp(db));
+      await tester.pumpAndSettle();
+
+      final handles = find.byIcon(Icons.drag_indicator);
+      expect(handles, findsWidgets);
+
+      // The list is lazy, so this counts the rows that were actually built.
+      final rows = find.byType(Card);
+      expect(
+        handles.evaluate().length,
+        rows.evaluate().length,
+        reason: 'one handle per built row, no more and no fewer',
+      );
+
+      // On the left of its row, not floating at the trailing edge.
+      for (final handle in handles.evaluate()) {
+        final handleRect = tester.getRect(find.byWidget(handle.widget));
+        final row = find.ancestor(
+          of: find.byWidget(handle.widget),
+          matching: find.byType(Card),
+        );
+        final rowRect = tester.getRect(row.first);
+        expect(
+          handleRect.center.dx - rowRect.left,
+          lessThan(rowRect.width / 2),
+        );
+      }
+    });
+
+    testWidgets('dragging still starts from that one handle', (tester) async {
+      final db = _openTestDb();
+      addTearDown(db.close);
+      await tester.pumpWidget(_desktopApp(db));
+      await tester.pumpAndSettle();
+
+      // Turning the default handles off also turns off
+      // long-press-anywhere-to-drag, so the explicit one has to work.
+      final first = find.byIcon(Icons.drag_indicator).first;
+      final drag = await tester.startGesture(tester.getCenter(first));
+      // ReorderableDragStartListener starts on pointer down, so there is no
+      // long press to wait out — one frame is enough for it to take.
+      await tester.pump(const Duration(milliseconds: 50));
+      await drag.moveBy(const Offset(0, 120));
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      // The order changed, which is only possible if the drag was accepted.
+      final titles = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data)
+          .whereType<String>()
+          .toList();
+      expect(
+        titles.indexOf(kDashboardWidgetSpecs[DashboardWidgetId.kpis]!.title),
+        greaterThan(0),
       );
     });
   });
