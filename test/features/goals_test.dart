@@ -55,7 +55,8 @@ Future<void> _insertGoal(
 
 void main() {
   group('TC-GL-001 — Goals screen loads with summary row', () {
-    testWidgets('renders Goals AppBar and FAB', (tester) async {
+    testWidgets('renders the Goals title and its create action',
+        (tester) async {
       tester.view.physicalSize = const Size(1080, 1920);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -65,19 +66,29 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Goals'), findsOneWidget);
-      expect(find.byType(FloatingActionButton), findsOneWidget);
+      // The create action is a button in the page header, not a FAB.
+      expect(find.text('Create goal'), findsWidgets);
+      expect(find.byType(FloatingActionButton), findsNothing);
     });
 
-    testWidgets('shows Show Completed chip', (tester) async {
+    testWidgets('shows the status filter pills', (tester) async {
       tester.view.physicalSize = const Size(1080, 1920);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
+      // The filter row only appears once there is something to filter.
       final db = _openTestDb();
+      await _insertGoal(db, id: 'g-1', name: 'Emergency Fund',
+          targetAmount: 5000000);
       await tester.pumpWidget(_buildTestApp(const GoalsScreen(), db: db));
       await tester.pumpAndSettle();
 
-      expect(find.text('Show Completed'), findsOneWidget);
+      // "Show Completed" was a single chip; the status is now a four-way
+      // filter, so completed goals are one choice among several.
+      expect(find.text('All'), findsOneWidget);
+      expect(find.text('In progress'), findsWidgets);
+      expect(find.text('Completed'), findsWidgets);
+      expect(find.text('Cancelled'), findsOneWidget);
     });
 
     testWidgets('no crash on empty goal list', (tester) async {
@@ -114,10 +125,10 @@ void main() {
     });
   });
 
-  // ── TC-GL-008: Show Completed toggle ──────────────────────────────────────
+  // ── TC-GL-008: status filter ──────────────────────────────────────
 
-  group('TC-GL-008 — Show Completed toggle', () {
-    testWidgets('toggling Show Completed does not crash', (tester) async {
+  group('TC-GL-008 — status filter', () {
+    testWidgets('switching the status filter does not crash', (tester) async {
       tester.view.physicalSize = const Size(1080, 1920);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -128,12 +139,12 @@ void main() {
       await tester.pumpWidget(_buildTestApp(const GoalsScreen(), db: db));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Show Completed'));
+      await tester.tap(find.text('Completed').last);
       await tester.pumpAndSettle();
 
       expect(find.byType(ErrorWidget), findsNothing);
 
-      await tester.tap(find.text('Show Completed'));
+      await tester.tap(find.text('All'));
       await tester.pumpAndSettle();
 
       expect(find.byType(ErrorWidget), findsNothing);

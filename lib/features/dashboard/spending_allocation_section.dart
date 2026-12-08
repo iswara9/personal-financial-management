@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/provider_types.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../providers/database_provider.dart';
+import '../../providers/settings_provider.dart';
 import 'spending_allocation_providers.dart';
 
 const _needsColor = AppColors.investment; // blue
@@ -26,11 +28,18 @@ class SpendingAllocationSection extends ConsumerWidget {
   final bool isYearly;
   final int selectedYear;
 
+  /// True when the dashboard has given the card a height to fill. The bar and
+  /// its legend are short, so the spare room goes under them rather than into
+  /// them — but the card itself has to reach the bottom of the band, or it
+  /// leaves a gap beside the two cards it shares the row with.
+  final bool fillHeight;
+
   const SpendingAllocationSection({
     super.key,
     required this.periodCode,
     required this.isYearly,
     required this.selectedYear,
+    this.fillHeight = false,
   });
 
   @override
@@ -38,6 +47,10 @@ class SpendingAllocationSection extends ConsumerWidget {
     final async = isYearly
         ? ref.watch(spendingAllocationForYearProvider(selectedYear))
         : ref.watch(spendingAllocationProvider(periodCode));
+
+    // Read, not awaited: the card is useful before the settings land, and
+    // the target is the one part of it that has to wait for them.
+    final settings = ref.watch(appSettingsProvider).value;
 
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -55,7 +68,7 @@ class SpendingAllocationSection extends ConsumerWidget {
               SizedBox(height: 76, child: Center(child: Text('Error: $e'))),
           data: (a) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: fillHeight ? MainAxisSize.max : MainAxisSize.min,
             children: [
               _Header(
                 subtitle: a.hasData ? _subtitle(a) : '',
@@ -77,6 +90,13 @@ class SpendingAllocationSection extends ConsumerWidget {
                 _StackedBar(allocation: a),
                 const SizedBox(height: 12),
                 _Legend(allocation: a, onTap: (f) => _openSheet(context, filter: f)),
+                // Only when the user has asked for it in Settings: a target
+                // nobody chose is a number that makes the card busier
+                // without telling them anything.
+                if (settings?.showAllocationTarget ?? false) ...[
+                  const SizedBox(height: 12),
+                  _TargetTable(allocation: a, settings: settings!),
+                ],
               ],
             ],
           ),
@@ -104,6 +124,89 @@ class SpendingAllocationSection extends ConsumerWidget {
         isYearly: isYearly,
         selectedYear: selectedYear,
         initialFilter: filter,
+      ),
+    );
+  }
+}
+
+/// Actual against target, as the reference sets it out: one row of what
+/// happened, one row of what was meant to.
+///
+/// No verdict is drawn. Over on Wants in a month with a wedding in it is not
+/// a failure, and a card that said so would be wrong more often than right.
+class _TargetTable extends StatelessWidget {
+  final SpendingAllocation allocation;
+  final AppSettings settings;
+
+  const _TargetTable({required this.allocation, required this.settings});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.6);
+
+    final labelStyle = theme.textTheme.bodySmall?.copyWith(color: muted);
+    final valueStyle = theme.textTheme.bodySmall?.copyWith(
+      fontWeight: FontWeight.w600,
+    );
+
+    Widget row(String label, List<String> cells, TextStyle? style) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            children: [
+              SizedBox(width: 56, child: Text(label, style: labelStyle)),
+              for (final cell in cells)
+                Expanded(
+                  child: Text(cell, style: style, textAlign: TextAlign.end),
+                ),
+            ],
+          ),
+        );
+
+    String pct(double v) => '${v.round()}%';
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(color: theme.colorScheme.outline),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          row(
+            '',
+            const ['Needs', 'Wants', 'Invest'],
+            labelStyle,
+          ),
+          row(
+            'Actual',
+            [
+              pct(allocation.needsPct),
+              pct(allocation.wantsPct),
+              pct(allocation.investedPct),
+            ],
+            valueStyle,
+          ),
+          row(
+            'Target',
+            [
+              '${settings.targetNeeds}%',
+              '${settings.targetWants}%',
+              '${settings.targetInvest}%',
+            ],
+            valueStyle?.copyWith(color: muted),
+          ),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'A guide, not a rule. Follow your chosen plan.',
+              style: theme.textTheme.labelSmall?.copyWith(color: muted),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -156,7 +259,10 @@ class _Header extends StatelessWidget {
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               visualDensity: VisualDensity.compact,
-              textStyle: const TextStyle(fontSize: 12),
+              // Family spelled out: a `textStyle` passed here replaces the
+              // themed one rather than merging with it, so leaving it off
+              // drops the button back to the platform font.
+              textStyle: const TextStyle(fontFamily: kBodyFont, fontSize: 12),
             ),
             child: const Text('Adjust'),
           );

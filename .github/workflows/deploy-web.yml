@@ -19,9 +19,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Pinned to commit SHAs, not tags. A tag is a movable pointer: whoever
+      # owns the action's repo — or whoever takes that account over — can
+      # repoint v2 at new code, and it would run here with the id-token and
+      # pages permissions this workflow grants. The trailing comment is the
+      # version each SHA was, so bumping stays readable.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Don't leave the job's GITHUB_TOKEN sitting in .git/config where
+          # any later step, including a compromised action, could read it.
+          persist-credentials: false
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: '3.47.9'
           channel: stable
@@ -46,8 +55,8 @@ jobs:
       - name: SPA fallback
         run: cp build/web/index.html build/web/404.html
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: build/web
 
@@ -59,4 +68,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

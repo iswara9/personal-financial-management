@@ -40,7 +40,12 @@ class ThousandsSeparatorInputFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
       TextEditingValue oldValue, TextEditingValue newValue) {
-    final digitsOnly = newValue.text.replaceAll('.', '');
+    // Everything that is not a digit goes, not just the separators this
+    // formatter itself inserts. `keyboardType: number` only changes which
+    // keyboard a phone offers — on desktop, and with a hardware keyboard,
+    // letters reach the field and would sit there until the validator
+    // rejected them on save.
+    final digitsOnly = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
     if (digitsOnly.isEmpty) {
       return const TextEditingValue(
         text: '',

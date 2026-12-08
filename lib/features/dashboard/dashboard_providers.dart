@@ -108,6 +108,68 @@ Future<DashboardKpis> dashboardKpis(
   );
 }
 
+/// Which of the five getting-started steps are done, in display order:
+/// income, expenses, budget, goal, investment.
+///
+/// One query per step rather than five counts in Dart, because the answer is
+/// "does any row exist" and SQLite can stop at the first one.
+@riverpod
+Future<List<bool>> gettingStartedSteps(Ref ref) async {
+  final db = ref.watch(databaseProvider);
+
+  Future<bool> any(String sql, [List<Variable> vars = const []]) async {
+    final row = await db
+        .customSelect('SELECT EXISTS($sql) AS present', variables: vars)
+        .getSingle();
+    return row.read<int>('present') == 1;
+  }
+
+  return [
+    await any("SELECT 1 FROM transactions WHERE type = 'INCOME' LIMIT 1"),
+    await any("SELECT 1 FROM transactions WHERE type = 'EXPENSE' LIMIT 1"),
+    await any('SELECT 1 FROM budgets LIMIT 1'),
+    await any('SELECT 1 FROM goals LIMIT 1'),
+    await any('SELECT 1 FROM investment_records LIMIT 1'),
+  ];
+}
+
+/// The same figures for the period (or year) before the one on screen, or
+/// null when there is nothing before it.
+///
+/// This is what every "vs last period" badge on the dashboard compares
+/// against. Null rather than zero: a first period has no history, and a
+/// -100% badge against a baseline that never existed would be a lie.
+@riverpod
+Future<DashboardKpis?> previousPeriodKpis(
+  Ref ref, {
+  required String periodCode,
+  required bool isYearly,
+  required int selectedYear,
+}) async {
+  final db = ref.watch(databaseProvider);
+
+  if (isYearly) {
+    final years = await db.financialPeriodDao.getFinancialYears();
+    if (!years.contains(selectedYear - 1)) return null;
+    return ref.watch(dashboardKpisForYearProvider(selectedYear - 1).future);
+  }
+
+  if (periodCode.isEmpty) return null;
+  final settings = await ref.watch(appSettingsProvider.future);
+  final start = periodStartFromCode(periodCode, settings.cutoffDay);
+  final previousCode = financialPeriodCode(
+    start.subtract(const Duration(days: 1)),
+    settings.cutoffDay,
+  );
+
+  // Periods are created on demand, so a missing row means nothing was ever
+  // recorded then — which is exactly when there is nothing to compare with.
+  final exists = await db.financialPeriodDao.getPeriodByCode(previousCode);
+  if (exists == null) return null;
+
+  return ref.watch(dashboardKpisProvider(previousCode).future);
+}
+
 @riverpod
 Future<List<GoalProgress>> dashboardGoalProgress(
   Ref ref, {

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/theme/app_colors.dart';
+import '../core/theme/app_theme.dart';
+
 import '../features/spending_planner/spending_plan_detail_screen.dart';
 import '../features/spending_planner/spending_plan_form.dart';
 import '../features/budget/budget_form.dart';
@@ -171,62 +174,87 @@ final appRouter = GoRouter(
 
 // ── Navigation destinations ───────────────────────────────────────────────────
 
+/// Sidebar groupings. The reference splits the nav into three labelled bands
+/// rather than one flat list — with seven destinations a flat list is just
+/// long enough to need scanning, and the bands turn it into three short ones.
+enum NavGroup {
+  overview('Overview'),
+  money('Money'),
+  growth('Growth');
+
+  const NavGroup(this.label);
+
+  final String label;
+}
+
 class _NavDestination {
   final String label;
   final IconData icon;
   final IconData selectedIcon;
   final String route;
+  final NavGroup group;
 
   const _NavDestination({
     required this.label,
     required this.icon,
     required this.selectedIcon,
     required this.route,
+    required this.group,
   });
 }
 
+// Declaration order is the index order used by _locationToIndex and the
+// phone's bottom bar. The sidebar renders by group instead, so the two can
+// differ without either needing to know about the other.
 const _destinations = [
   _NavDestination(
     label: 'Dashboard',
-    icon: Icons.dashboard_outlined,
-    selectedIcon: Icons.dashboard,
+    icon: Icons.grid_view_outlined,
+    selectedIcon: Icons.grid_view_rounded,
     route: '/dashboard',
+    group: NavGroup.overview,
   ),
   _NavDestination(
     label: 'Transactions',
     icon: Icons.receipt_long_outlined,
     selectedIcon: Icons.receipt_long,
     route: '/transactions',
+    group: NavGroup.money,
   ),
   _NavDestination(
     label: 'Investments',
     icon: Icons.trending_up_outlined,
     selectedIcon: Icons.trending_up,
     route: '/investments',
+    group: NavGroup.growth,
   ),
   _NavDestination(
     label: 'Goals',
     icon: Icons.flag_outlined,
     selectedIcon: Icons.flag,
     route: '/goals',
+    group: NavGroup.growth,
   ),
   _NavDestination(
     label: 'Budget',
     icon: Icons.pie_chart_outline,
     selectedIcon: Icons.pie_chart,
     route: '/budget',
+    group: NavGroup.money,
   ),
   _NavDestination(
     label: 'Grocery',
     icon: Icons.shopping_basket_outlined,
     selectedIcon: Icons.shopping_basket,
     route: '/grocery',
+    group: NavGroup.money,
   ),
   _NavDestination(
     label: 'Settings',
     icon: Icons.settings_outlined,
     selectedIcon: Icons.settings,
     route: '/settings',
+    group: NavGroup.overview,
   ),
 ];
 
@@ -239,15 +267,25 @@ int _locationToIndex(String location) {
 
 // ── AppShell ──────────────────────────────────────────────────────────────────
 
-class AppShell extends StatelessWidget {
+class AppShell extends StatefulWidget {
   final Widget child;
   final String location;
 
   const AppShell({super.key, required this.child, required this.location});
 
   @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  /// Collapsed to icons only. Session-scoped on purpose: it is a "give me
+  /// room for this one wide table" control, not a preference worth a row in
+  /// the settings table.
+  bool _collapsed = false;
+
+  @override
   Widget build(BuildContext context) {
-    final selectedIndex = _locationToIndex(location);
+    final selectedIndex = _locationToIndex(widget.location);
     final isWide = MediaQuery.of(context).size.width >= 600;
 
     if (isWide) {
@@ -256,17 +294,20 @@ class AppShell extends StatelessWidget {
           children: [
             _AppSidebar(
               selectedIndex: selectedIndex,
+              collapsed: _collapsed,
               onSelect: (i) => context.go(_destinations[i].route),
+              onToggleCollapsed: () =>
+                  setState(() => _collapsed = !_collapsed),
             ),
-            Container(width: 1, color: Theme.of(context).dividerColor),
-            Expanded(child: child),
+            Container(width: 1, color: Theme.of(context).colorScheme.outline),
+            Expanded(child: widget.child),
           ],
         ),
       );
     }
 
     return Scaffold(
-      body: child,
+      body: widget.child,
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: (i) => context.go(_destinations[i].route),
@@ -286,75 +327,167 @@ class AppShell extends StatelessWidget {
 
 // ── Sidebar ───────────────────────────────────────────────────────────────────
 
-// Main nav items (index 0–5), settings is the last entry
-const _mainNavCount = 6;
+/// Settings sits apart at the foot rather than in a band with the rest.
+const _settingsIndex = 6;
 
 class _AppSidebar extends StatelessWidget {
   final int selectedIndex;
+  final bool collapsed;
   final ValueChanged<int> onSelect;
+  final VoidCallback onToggleCollapsed;
 
   const _AppSidebar({
     required this.selectedIndex,
+    required this.collapsed,
     required this.onSelect,
+    required this.onToggleCollapsed,
   });
+
+  static const double _expandedWidth = 232;
+  static const double _collapsedWidth = 76;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final light = theme.brightness == Brightness.light;
 
-    return Container(
-      width: 200,
-      color: cs.surface,
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      width: collapsed ? _collapsedWidth : _expandedWidth,
+      color: light ? AppColors.lightSurfaceRaised : AppColors.darkSurfaceRaised,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ── Logo ───────────────────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: cs.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(Icons.eco_rounded, color: cs.primary, size: 18),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  'FinLife',
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-
-          // ── Main nav ────────────────────────────────────────────────────────
+          _Wordmark(collapsed: collapsed),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
               children: [
-                for (var i = 0; i < _mainNavCount; i++)
-                  _SidebarItem(
-                    destination: _destinations[i],
-                    isSelected: selectedIndex == i,
-                    onTap: () => onSelect(i),
-                  ),
+                for (final group in NavGroup.values)
+                  ..._bandFor(context, group),
               ],
             ),
           ),
-
-          // ── Bottom: settings ────────────────────────────────────────────────
-          const Divider(height: 1),
+          Divider(height: 1, color: theme.colorScheme.outline),
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 6, 10, 20),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
             child: _SidebarItem(
-              destination: _destinations[_mainNavCount],
-              isSelected: selectedIndex == _mainNavCount,
-              onTap: () => onSelect(_mainNavCount),
+              destination: _destinations[_settingsIndex],
+              isSelected: selectedIndex == _settingsIndex,
+              collapsed: collapsed,
+              onTap: () => onSelect(_settingsIndex),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+            child: _CollapseButton(
+              collapsed: collapsed,
+              onTap: onToggleCollapsed,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One labelled band. Settings is excluded — it has its own place at the
+  /// foot — and an empty band renders nothing rather than a bare heading.
+  List<Widget> _bandFor(BuildContext context, NavGroup group) {
+    final entries = [
+      for (var i = 0; i < _destinations.length; i++)
+        if (i != _settingsIndex && _destinations[i].group == group) i,
+    ];
+    if (entries.isEmpty) return const [];
+
+    return [
+      if (!collapsed)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
+          child: Text(
+            group.label.toUpperCase(),
+            style: TextStyle(
+              fontFamily: kBodyFont,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.1,
+              color: Theme.of(context).colorScheme.onSurface.withValues(
+                    alpha: 0.42,
+                  ),
+            ),
+          ),
+        )
+      else
+        const SizedBox(height: 14),
+      for (final i in entries)
+        _SidebarItem(
+          destination: _destinations[i],
+          isSelected: selectedIndex == i,
+          collapsed: collapsed,
+          onTap: () => onSelect(i),
+        ),
+    ];
+  }
+}
+
+/// The leaf mark and the FinLife wordmark, set in the display serif.
+class _Wordmark extends StatelessWidget {
+  final bool collapsed;
+
+  const _Wordmark({required this.collapsed});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final mark = Transform.rotate(
+      angle: -0.35,
+      child: Icon(
+        Icons.spa_rounded,
+        size: 26,
+        color: theme.colorScheme.primary,
+      ),
+    );
+
+    if (collapsed) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(0, 26, 0, 10),
+        child: Center(child: mark),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 16, 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          mark,
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'FinLife',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: kDisplayFont,
+                    fontSize: 25,
+                    fontWeight: FontWeight.w700,
+                    height: 1.1,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'A calmer way\nto manage money',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 11.5,
+                    height: 1.3,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -366,57 +499,152 @@ class _AppSidebar extends StatelessWidget {
 class _SidebarItem extends StatelessWidget {
   final _NavDestination destination;
   final bool isSelected;
+  final bool collapsed;
   final VoidCallback onTap;
 
   const _SidebarItem({
     required this.destination,
     required this.isSelected,
+    required this.collapsed,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final light = theme.brightness == Brightness.light;
+    final selectedInk =
+        light ? AppColors.lightPrimaryText : AppColors.darkPrimary;
+    final selectedFill =
+        light ? AppColors.lightPrimarySoft : AppColors.darkPrimarySoft;
+
+    final icon = Icon(
+      isSelected ? destination.selectedIcon : destination.icon,
+      size: 19,
+      color: isSelected
+          ? selectedInk
+          : theme.colorScheme.onSurface.withValues(alpha: 0.6),
+    );
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: isSelected
-                ? BoxDecoration(
-                    color: cs.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  )
-                : null,
-            child: Row(
-              children: [
-                Icon(
-                  isSelected ? destination.selectedIcon : destination.icon,
-                  size: 18,
-                  color: isSelected
-                      ? cs.primary
-                      : cs.onSurface.withValues(alpha: 0.6),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  destination.label,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight:
-                        isSelected ? FontWeight.w600 : FontWeight.normal,
-                    color: isSelected
-                        ? cs.primary
-                        : cs.onSurface.withValues(alpha: 0.75),
+      child: Tooltip(
+        // The only label a collapsed rail has. Suppressed when expanded, or
+        // every row would grow a redundant tooltip of its own name.
+        message: collapsed ? destination.label : '',
+        waitDuration: const Duration(milliseconds: 400),
+        child: Material(
+          color: isSelected ? selectedFill : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: collapsed ? 0 : 12,
+                vertical: 11,
+              ),
+              child: collapsed
+                  ? Center(child: icon)
+                  : Row(
+                      children: [
+                        icon,
+                        const SizedBox(width: 12),
+                        // Expanded, not Flexible: it both caps the label
+                        // (a longer name, or raised OS text scale, would
+                        // otherwise overflow a fixed-width rail) and pushes
+                        // the active dot out to the trailing edge.
+                        Expanded(
+                          child: Text(
+                            destination.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: kBodyFont,
+                              fontSize: 14,
+                              fontWeight: isSelected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: isSelected
+                                  ? selectedInk
+                                  : theme.colorScheme.onSurface
+                                      .withValues(alpha: 0.78),
+                            ),
+                          ),
+                        ),
+                        // The dot the reference puts on the active row. It
+                        // repeats what the fill already says, which is the
+                        // point: the fill is very pale.
+                        if (isSelected)
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.primary,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CollapseButton extends StatelessWidget {
+  final bool collapsed;
+  final VoidCallback onTap;
+
+  const _CollapseButton({required this.collapsed, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.55);
+
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: collapsed ? 0 : 12,
+            vertical: 10,
+          ),
+          child: Row(
+            mainAxisAlignment: collapsed
+                ? MainAxisAlignment.center
+                : MainAxisAlignment.start,
+            children: [
+              Icon(
+                collapsed
+                    ? Icons.keyboard_double_arrow_right
+                    : Icons.keyboard_double_arrow_left,
+                size: 18,
+                color: muted,
+              ),
+              if (!collapsed) ...[
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    'Collapse',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: kBodyFont,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      color: muted,
+                    ),
                   ),
                 ),
               ],
-            ),
+            ],
           ),
         ),
       ),

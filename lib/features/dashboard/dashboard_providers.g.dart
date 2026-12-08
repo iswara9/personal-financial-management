@@ -116,6 +116,191 @@ final class DashboardKpisFamily extends $Family
   String toString() => r'dashboardKpisProvider';
 }
 
+/// Which of the five getting-started steps are done, in display order:
+/// income, expenses, budget, goal, investment.
+///
+/// One query per step rather than five counts in Dart, because the answer is
+/// "does any row exist" and SQLite can stop at the first one.
+
+@ProviderFor(gettingStartedSteps)
+const gettingStartedStepsProvider = GettingStartedStepsProvider._();
+
+/// Which of the five getting-started steps are done, in display order:
+/// income, expenses, budget, goal, investment.
+///
+/// One query per step rather than five counts in Dart, because the answer is
+/// "does any row exist" and SQLite can stop at the first one.
+
+final class GettingStartedStepsProvider extends $FunctionalProvider<
+        AsyncValue<List<bool>>, List<bool>, FutureOr<List<bool>>>
+    with $FutureModifier<List<bool>>, $FutureProvider<List<bool>> {
+  /// Which of the five getting-started steps are done, in display order:
+  /// income, expenses, budget, goal, investment.
+  ///
+  /// One query per step rather than five counts in Dart, because the answer is
+  /// "does any row exist" and SQLite can stop at the first one.
+  const GettingStartedStepsProvider._()
+      : super(
+          from: null,
+          argument: null,
+          retry: null,
+          name: r'gettingStartedStepsProvider',
+          isAutoDispose: true,
+          dependencies: null,
+          $allTransitiveDependencies: null,
+        );
+
+  @override
+  String debugGetCreateSourceHash() => _$gettingStartedStepsHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<List<bool>> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<bool>> create(Ref ref) {
+    return gettingStartedSteps(ref);
+  }
+}
+
+String _$gettingStartedStepsHash() =>
+    r'78ec36070f2867b44ab198acd82f4af91a9c84ef';
+
+/// The same figures for the period (or year) before the one on screen, or
+/// null when there is nothing before it.
+///
+/// This is what every "vs last period" badge on the dashboard compares
+/// against. Null rather than zero: a first period has no history, and a
+/// -100% badge against a baseline that never existed would be a lie.
+
+@ProviderFor(previousPeriodKpis)
+const previousPeriodKpisProvider = PreviousPeriodKpisFamily._();
+
+/// The same figures for the period (or year) before the one on screen, or
+/// null when there is nothing before it.
+///
+/// This is what every "vs last period" badge on the dashboard compares
+/// against. Null rather than zero: a first period has no history, and a
+/// -100% badge against a baseline that never existed would be a lie.
+
+final class PreviousPeriodKpisProvider extends $FunctionalProvider<
+        AsyncValue<DashboardKpis?>, DashboardKpis?, FutureOr<DashboardKpis?>>
+    with $FutureModifier<DashboardKpis?>, $FutureProvider<DashboardKpis?> {
+  /// The same figures for the period (or year) before the one on screen, or
+  /// null when there is nothing before it.
+  ///
+  /// This is what every "vs last period" badge on the dashboard compares
+  /// against. Null rather than zero: a first period has no history, and a
+  /// -100% badge against a baseline that never existed would be a lie.
+  const PreviousPeriodKpisProvider._(
+      {required PreviousPeriodKpisFamily super.from,
+      required ({
+        String periodCode,
+        bool isYearly,
+        int selectedYear,
+      })
+          super.argument})
+      : super(
+          retry: null,
+          name: r'previousPeriodKpisProvider',
+          isAutoDispose: true,
+          dependencies: null,
+          $allTransitiveDependencies: null,
+        );
+
+  @override
+  String debugGetCreateSourceHash() => _$previousPeriodKpisHash();
+
+  @override
+  String toString() {
+    return r'previousPeriodKpisProvider'
+        ''
+        '$argument';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<DashboardKpis?> $createElement(
+          $ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<DashboardKpis?> create(Ref ref) {
+    final argument = this.argument as ({
+      String periodCode,
+      bool isYearly,
+      int selectedYear,
+    });
+    return previousPeriodKpis(
+      ref,
+      periodCode: argument.periodCode,
+      isYearly: argument.isYearly,
+      selectedYear: argument.selectedYear,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is PreviousPeriodKpisProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$previousPeriodKpisHash() =>
+    r'd21aae16467b7c4289ef88c288c7c61f3eaa5f21';
+
+/// The same figures for the period (or year) before the one on screen, or
+/// null when there is nothing before it.
+///
+/// This is what every "vs last period" badge on the dashboard compares
+/// against. Null rather than zero: a first period has no history, and a
+/// -100% badge against a baseline that never existed would be a lie.
+
+final class PreviousPeriodKpisFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+            FutureOr<DashboardKpis?>,
+            ({
+              String periodCode,
+              bool isYearly,
+              int selectedYear,
+            })> {
+  const PreviousPeriodKpisFamily._()
+      : super(
+          retry: null,
+          name: r'previousPeriodKpisProvider',
+          dependencies: null,
+          $allTransitiveDependencies: null,
+          isAutoDispose: true,
+        );
+
+  /// The same figures for the period (or year) before the one on screen, or
+  /// null when there is nothing before it.
+  ///
+  /// This is what every "vs last period" badge on the dashboard compares
+  /// against. Null rather than zero: a first period has no history, and a
+  /// -100% badge against a baseline that never existed would be a lie.
+
+  PreviousPeriodKpisProvider call({
+    required String periodCode,
+    required bool isYearly,
+    required int selectedYear,
+  }) =>
+      PreviousPeriodKpisProvider._(argument: (
+        periodCode: periodCode,
+        isYearly: isYearly,
+        selectedYear: selectedYear,
+      ), from: this);
+
+  @override
+  String toString() => r'previousPeriodKpisProvider';
+}
+
 @ProviderFor(dashboardGoalProgress)
 const dashboardGoalProgressProvider = DashboardGoalProgressFamily._();
 

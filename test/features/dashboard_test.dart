@@ -37,14 +37,19 @@ Future<void> _seedSettings(AppDatabase db) async {
 
 void main() {
   group('TC-DB-001 — Dashboard loads successfully on first launch', () {
-    testWidgets('renders AppBar with FinLife title', (tester) async {
+    testWidgets('renders the page header', (tester) async {
       final db = _openTestDb();
       await _seedSettings(db);
 
       await tester.pumpWidget(_buildTestApp(const DashboardScreen(), db: db));
       await tester.pumpAndSettle();
 
-      expect(find.text('FinLife'), findsOneWidget);
+      // The wordmark lives in the app shell's sidebar now, not on the
+      // page; the page opens with a greeting and its standing subtitle.
+      expect(
+        find.text('Small steps today. A more confident tomorrow.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('renders Monthly / Yearly toggle', (tester) async {
@@ -81,8 +86,15 @@ void main() {
       // No crash — Scaffold still present.
       expect(find.byType(Scaffold), findsOneWidget);
       // Toggle reflects new selection.
+      // Scoped to the toggle that owns the "Yearly" label: the Trend card
+      // carries a SegmentedButton<bool> of its own.
       final segmentedBtn = tester.widget<SegmentedButton<bool>>(
-        find.byType(SegmentedButton<bool>),
+        find
+            .ancestor(
+              of: find.text('Yearly'),
+              matching: find.byType(SegmentedButton<bool>),
+            )
+            .first,
       );
       expect(segmentedBtn.selected, contains(true));
     });
@@ -99,7 +111,12 @@ void main() {
       await tester.pumpAndSettle();
 
       final segmentedBtn = tester.widget<SegmentedButton<bool>>(
-        find.byType(SegmentedButton<bool>),
+        find
+            .ancestor(
+              of: find.text('Yearly'),
+              matching: find.byType(SegmentedButton<bool>),
+            )
+            .first,
       );
       expect(segmentedBtn.selected, contains(false));
     });

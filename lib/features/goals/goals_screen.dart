@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/database/views/goal_progress_view.dart';
-import '../../core/models/provider_types.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_ui.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../providers/database_provider.dart';
 import '../spending_planner/spending_plans_view.dart';
@@ -30,107 +30,216 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Column(
-        children: [
-          _GoalsPageHeader(
-            tab: _tab,
-            onTabChanged: (t) => setState(() => _tab = t),
-            onAdd: () => context.push(
-              _tab == _GoalsTab.savings ? '/goals/new' : '/goals/plan/new',
+      body: SafeArea(
+        child: PageBody(
+          children: [
+            PageHeader(
+              title: 'Goals',
+              subtitle: 'Make room for the things that matter to you.',
+              actions: [
+                FilledButton.icon(
+                  onPressed: () => context.push(
+                    _tab == _GoalsTab.savings
+                        ? '/goals/new'
+                        : '/goals/plan/new',
+                  ),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(
+                    _tab == _GoalsTab.savings ? 'Create goal' : 'New List',
+                  ),
+                ),
+              ],
             ),
-          ),
-          Expanded(
-            child: _tab == _GoalsTab.savings
-                ? _buildSavingsTab()
-                : const SpendingPlansView(),
-          ),
-        ],
+            const SizedBox(height: 18),
+            _TabStrip(
+              tab: _tab,
+              onChanged: (t) => setState(() => _tab = t),
+            ),
+            const SizedBox(height: kGutter),
+            if (_tab == _GoalsTab.savings)
+              ..._savingsChildren()
+            else
+              // Still its own widget: the spending-plans view brings its own
+              // scrolling and layout, and nesting it inside PageBody's
+              // scroll view would give the page two.
+              const SizedBox(
+                height: 900,
+                child: SpendingPlansView(),
+              ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildSavingsTab() {
+  List<Widget> _savingsChildren() {
     final summaryAsync = ref.watch(goalSummaryProvider);
     final goalsAsync = ref.watch(
       allGoalProgressProvider(includeCompleted: true),
     );
+    final theme = Theme.of(context);
 
-    return Column(
-        children: [
-          _SummaryRow(summaryAsync: summaryAsync),
-          _FilterRow(
-            filterStatus: _filterStatus,
-            searchText: _searchText,
-            onFilterChanged: (v) => setState(() => _filterStatus = v),
-            onSearchChanged: (v) => setState(() => _searchText = v),
+    return [
+      summaryAsync.when(
+        loading: () => const HeroBanner(
+          headline: 'Small steps. Meaningful milestones.',
+          body: 'Give your savings a purpose, one goal at a time.',
+        ),
+        error: (_, __) => const HeroBanner(
+          headline: 'Small steps. Meaningful milestones.',
+          body: 'Give your savings a purpose, one goal at a time.',
+        ),
+        data: (summary) => HeroBanner(
+          headline: 'Small steps. Meaningful milestones.',
+          body: 'Give your savings a purpose, one goal at a time.',
+          quote: 'A brighter tomorrow, with intention.',
+          stats: [
+            StatTile(
+              bare: true,
+              icon: Icons.flag_outlined,
+              label: 'In progress',
+              value: '${summary.inProgressCount}',
+              caption: summary.inProgressCount == 1 ? 'goal' : 'goals',
+            ),
+            StatTile(
+              bare: true,
+              icon: Icons.check_circle_outline,
+              label: 'Completed',
+              value: '${summary.completedCount}',
+              caption: summary.completedCount == 1 ? 'goal' : 'goals',
+              iconBackground: AppColors.incomeSoft,
+              iconForeground: AppColors.income,
+            ),
+            StatTile(
+              bare: true,
+              icon: Icons.savings_outlined,
+              label: 'Total target',
+              value: formatRupiah(summary.totalTarget),
+              iconBackground: AppColors.warningSoft,
+              iconForeground: AppColors.warning,
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: kGutter),
+      goalsAsync.when(
+        loading: () => const Center(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 60),
+            child: CircularProgressIndicator(),
           ),
-          Expanded(
-            child: goalsAsync.when(
-              loading: () =>
-                  const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
-              data: (goals) {
-                final filtered = goals.where((g) {
-                  if (_filterStatus != 'ALL' && g.status != _filterStatus) {
-                    return false;
-                  }
-                  if (_searchText.isNotEmpty &&
-                      !g.goalName.toLowerCase().contains(_searchText.toLowerCase())) {
-                    return false;
-                  }
-                  return true;
-                }).toList();
+        ),
+        error: (e, _) => Center(child: Text('Error: $e')),
+        data: (goals) {
+          if (goals.isEmpty) {
+            return const Card(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 56),
+                child: _EmptyState(),
+              ),
+            );
+          }
 
-                if (goals.isEmpty) return const _EmptyState();
-                if (filtered.isEmpty) {
-                  return Center(
-                    child: Text(
-                      'No goals match the filter',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
-                          ),
-                    ),
-                  );
-                }
-                return LayoutBuilder(
-                  builder: (context, constraints) {
-                    if (constraints.maxWidth >= 600) {
-                      return GridView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                          childAspectRatio: 1.5,
-                        ),
-                        itemCount: filtered.length,
-                        itemBuilder: (_, i) => _GoalCard(
-                          goal: filtered[i],
-                          onEdit: () => context.push('/goals/edit/${filtered[i].goalId}'),
-                          onReopen: () => _handleReopen(filtered[i].goalId),
-                          onCancel: () => _handleCancel(filtered[i].goalId),
-                          onDelete: () => _handleDelete(filtered[i].goalId),
-                        ),
-                      );
-                    }
-                    return ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-                      itemCount: filtered.length,
-                      itemBuilder: (_, i) => _GoalCard(
-                        goal: filtered[i],
-                        onEdit: () => context.push('/goals/edit/${filtered[i].goalId}'),
-                        onReopen: () => _handleReopen(filtered[i].goalId),
-                        onCancel: () => _handleCancel(filtered[i].goalId),
-                        onDelete: () => _handleDelete(filtered[i].goalId),
+          final filtered = goals.where((g) {
+            if (_filterStatus != 'ALL' && g.status != _filterStatus) {
+              return false;
+            }
+            if (_searchText.isNotEmpty &&
+                !g.goalName
+                    .toLowerCase()
+                    .contains(_searchText.toLowerCase())) {
+              return false;
+            }
+            return true;
+          }).toList();
+
+          // Completed goals move to a full-width strip under the grid: they
+          // need far less room than one in progress, and a row of finished
+          // goals at the top buries the ones still being worked on.
+          final active =
+              filtered.where((g) => g.status != 'COMPLETED').toList();
+          final done = filtered.where((g) => g.status == 'COMPLETED').toList();
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _FilterRow(
+                filterStatus: _filterStatus,
+                searchText: _searchText,
+                count: filtered.length,
+                onFilterChanged: (v) => setState(() => _filterStatus = v),
+                onSearchChanged: (v) => setState(() => _searchText = v),
+              ),
+              const SizedBox(height: 16),
+              if (filtered.isEmpty)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 44),
+                    child: Center(
+                      child: Text(
+                        'No goals match that filter.',
+                        style: theme.textTheme.bodyMedium,
                       ),
+                    ),
+                  ),
+                ),
+              if (active.isNotEmpty)
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final columns = c.maxWidth >= 1040
+                        ? 3
+                        : c.maxWidth >= 700
+                            ? 2
+                            : 1;
+                    final width =
+                        (c.maxWidth - kGutter * (columns - 1)) / columns;
+                    return Wrap(
+                      spacing: kGutter,
+                      runSpacing: kGutter,
+                      children: [
+                        for (final g in active)
+                          SizedBox(
+                            width: width,
+                            child: _GoalCard(
+                              goal: g,
+                              onEdit: () =>
+                                  context.push('/goals/edit/${g.goalId}'),
+                              onReopen: () => _handleReopen(g.goalId),
+                              onCancel: () => _handleCancel(g.goalId),
+                              onDelete: () => _handleDelete(g.goalId),
+                            ),
+                          ),
+                      ],
                     );
                   },
-                );
-              },
-            ),
-          ),
-        ],
-    );
+                ),
+              if (done.isNotEmpty) ...[
+                const SizedBox(height: kGutter),
+                for (final g in done) ...[
+                  _CompletedGoalRow(
+                    goal: g,
+                    onReopen: () => _handleReopen(g.goalId),
+                    onDelete: () => _handleDelete(g.goalId),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ],
+              const SizedBox(height: 8),
+              TipStrip(
+                title: 'Start with something that matters to you.',
+                body: 'A goal is simply an amount you want to save for a '
+                    'purpose.',
+                action: TextButton.icon(
+                  onPressed: () => context.push('/goals/new'),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Create goal'),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    ];
   }
 
   void _invalidate() {
@@ -217,125 +326,81 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
   }
 }
 
-// ── Page Header ───────────────────────────────────────────────────────────────
+// ── Components ────────────────────────────────────────────────────────────────
 
-class _GoalsPageHeader extends StatelessWidget {
+/// Savings goals / Spending plans. An underlined tab strip rather than a
+/// segmented button, because these are two views of a page rather than two
+/// values of one setting.
+class _TabStrip extends StatelessWidget {
   final _GoalsTab tab;
-  final ValueChanged<_GoalsTab> onTabChanged;
-  final VoidCallback onAdd;
+  final ValueChanged<_GoalsTab> onChanged;
 
-  const _GoalsPageHeader({
-    required this.tab,
-    required this.onTabChanged,
-    required this.onAdd,
-  });
+  const _TabStrip({required this.tab, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final isSavings = tab == _GoalsTab.savings;
+    final light = theme.brightness == Brightness.light;
 
-    Widget tabButton(String label, _GoalsTab value) {
-      final selected = tab == value;
-      return GestureDetector(
-        onTap: () => onTabChanged(value),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    Widget item(_GoalsTab value, String label) {
+      final selected = value == tab;
+      return InkWell(
+        onTap: () => onChanged(value),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 11),
+          margin: const EdgeInsets.only(right: 26),
           decoration: BoxDecoration(
-            color: selected ? cs.surface : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
+            border: Border(
+              bottom: BorderSide(
+                color:
+                    selected ? theme.colorScheme.primary : Colors.transparent,
+                width: 2.5,
+              ),
+            ),
           ),
           child: Text(
             label,
-            style: theme.textTheme.labelMedium?.copyWith(
+            style: theme.textTheme.titleMedium?.copyWith(
               color: selected
-                  ? cs.primary
-                  : cs.onSurface.withValues(alpha: 0.65),
-              fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
+                  ? (light
+                      ? AppColors.lightPrimaryText
+                      : AppColors.darkPrimary)
+                  : theme.colorScheme.onSurface.withValues(alpha: 0.6),
             ),
           ),
         ),
       );
     }
 
-    return Material(
-      color: cs.surfaceContainer,
-      elevation: 0,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Goals',
-                        style: theme.textTheme.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        isSavings
-                            ? 'Track your savings goals'
-                            : 'Plan what you will spend, and on what',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onSurface.withValues(alpha: 0.72),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                FilledButton.icon(
-                  onPressed: onAdd,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: Text(isSavings ? 'Create Goal' : 'New List'),
-                  style: FilledButton.styleFrom(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    textStyle: const TextStyle(fontSize: 13),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  tabButton('Savings Goals', _GoalsTab.savings),
-                  tabButton('Spending Plans', _GoalsTab.bucketLists),
-                ],
-              ),
-            ),
-          ],
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: theme.colorScheme.outline),
         ),
+      ),
+      child: Row(
+        children: [
+          // Title case, as the reference has them: these read as the names
+          // of two sections rather than as sentences.
+          item(_GoalsTab.savings, 'Savings Goals'),
+          item(_GoalsTab.bucketLists, 'Spending Plans'),
+        ],
       ),
     );
   }
 }
 
-// ── Filter Row ────────────────────────────────────────────────────────────────
-
 class _FilterRow extends StatelessWidget {
   final String filterStatus;
   final String searchText;
+  final int count;
   final ValueChanged<String> onFilterChanged;
   final ValueChanged<String> onSearchChanged;
 
   const _FilterRow({
     required this.filterStatus,
     required this.searchText,
+    required this.count,
     required this.onFilterChanged,
     required this.onSearchChanged,
   });
@@ -343,208 +408,158 @@ class _FilterRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
 
-    Widget filterTab(String label, String value) {
-      final selected = filterStatus == value;
-      return GestureDetector(
-        onTap: () => onFilterChanged(value),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            color: selected ? cs.primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: selected ? cs.onPrimary : cs.onSurface.withValues(alpha: 0.65),
-              fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Column(
+    final heading = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              filterTab('All', 'ALL'),
-              filterTab('In Progress', 'IN_PROGRESS'),
-              filterTab('Completed', 'COMPLETED'),
-            ],
+        Flexible(
+          child: Text(
+            'Your savings goals',
+            style: theme.textTheme.headlineSmall,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: TextField(
-            decoration: InputDecoration(
-              hintText: 'Search goals...',
-              prefixIcon: const Icon(Icons.search, size: 20),
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide.none,
-              ),
-              filled: true,
-              fillColor: cs.surfaceContainerHighest,
-            ),
-            onChanged: onSearchChanged,
-          ),
+        const SizedBox(width: 12),
+        Text(
+          '$count ${count == 1 ? "goal" : "goals"}',
+          style: theme.textTheme.bodySmall,
         ),
       ],
     );
-  }
-}
 
-// ── Summary Row ───────────────────────────────────────────────────────────────
+    final field = SizedBox(
+      width: 280,
+      child: TextField(
+        onChanged: onSearchChanged,
+        decoration: const InputDecoration(
+          hintText: 'Search goals…',
+          prefixIcon: Icon(Icons.search, size: 20),
+        ),
+      ),
+    );
 
-class _SummaryRow extends StatelessWidget {
-  final AsyncValue<GoalSummaryData> summaryAsync;
-
-  const _SummaryRow({required this.summaryAsync});
-
-  @override
-  Widget build(BuildContext context) {
-    final data = summaryAsync.value;
+    final pills = PillFilters<String>(
+      selected: filterStatus,
+      onSelected: onFilterChanged,
+      options: const [
+        ('ALL', 'All'),
+        ('IN_PROGRESS', 'In progress'),
+        ('COMPLETED', 'Completed'),
+        ('CANCELLED', 'Cancelled'),
+      ],
+    );
 
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final cards = [
-          _StatCard(label: 'In Progress', value: '${data?.inProgressCount ?? 0}', suffix: 'goals', accent: AppColors.investment, icon: Icons.pending_outlined),
-          _StatCard(label: 'Completed', value: '${data?.completedCount ?? 0}', suffix: 'goals', accent: AppColors.income, icon: Icons.check_circle_outline),
-          _StatCard(label: 'Total Target', value: formatRupiah(data?.totalTarget ?? 0), suffix: '', accent: AppColors.lightPinkText, icon: Icons.flag_outlined),
-        ];
-        if (constraints.maxWidth >= 500) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: SizedBox(
-              height: 84,
-              child: Row(
-                children: [
-                  Expanded(child: cards[0]),
-                  const SizedBox(width: 10),
-                  Expanded(child: cards[1]),
-                  const SizedBox(width: 10),
-                  Expanded(child: cards[2]),
-                ],
-              ),
-            ),
+      builder: (context, c) {
+        if (c.maxWidth < 1000) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              heading,
+              const SizedBox(height: 12),
+              SizedBox(width: double.infinity, child: field),
+              const SizedBox(height: 12),
+              pills,
+            ],
           );
         }
-        return SizedBox(
-          height: 100,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            children: [
-              SizedBox(width: 160, child: cards[0]),
-              const SizedBox(width: 10),
-              SizedBox(width: 160, child: cards[1]),
-              const SizedBox(width: 10),
-              SizedBox(width: 160, child: cards[2]),
-            ],
-          ),
+        // Every child is bounded: `pills` is a Wrap, and a Wrap handed an
+        // unbounded width lays out on one line and overflows instead of
+        // wrapping, which is exactly what it is there to avoid.
+        return Row(
+          children: [
+            Expanded(child: heading),
+            const SizedBox(width: 16),
+            field,
+            const SizedBox(width: 14),
+            Flexible(child: pills),
+          ],
         );
       },
     );
   }
 }
 
-class _StatCard extends StatelessWidget {
-  final String label;
-  final String value;
-  final String suffix;
-  final Color accent;
-  final IconData icon;
+/// A finished goal, as a single quiet full-width row.
+class _CompletedGoalRow extends StatelessWidget {
+  final GoalProgress goal;
+  final VoidCallback onReopen;
+  final VoidCallback onDelete;
 
-  const _StatCard({
-    required this.label,
-    required this.value,
-    required this.suffix,
-    required this.accent,
-    required this.icon,
+  const _CompletedGoalRow({
+    required this.goal,
+    required this.onReopen,
+    required this.onDelete,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(icon, color: accent, size: 18),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    label,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: cs.onSurface.withValues(alpha: 0.55),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          value,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: accent,
-                          ),
-                        ),
+    final light = theme.brightness == Brightness.light;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 14, 10, 14),
+      decoration: BoxDecoration(
+        color: light
+            ? AppColors.incomeSoft.withValues(alpha: 0.5)
+            : AppColors.income.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          const IconChip(
+            icon: Icons.check_circle_outline,
+            background: AppColors.incomeSoft,
+            foreground: AppColors.income,
+            size: 38,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        goal.goalName,
+                        style: theme.textTheme.titleMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      if (suffix.isNotEmpty) ...[
-                        const SizedBox(width: 4),
-                        Text(
-                          suffix,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: cs.onSurface.withValues(alpha: 0.55),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                    const SizedBox(width: 10),
+                    const StatusBadge('Completed',
+                        tone: StatusTone.positive),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${formatRupiah(goal.currentAmount)} of '
+                  '${formatRupiah(goal.targetAmount)} saved',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 12),
+          Text('Goal reached', style: theme.textTheme.titleSmall),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_horiz, size: 20),
+            tooltip: 'More',
+            onSelected: (v) => v == 'reopen' ? onReopen() : onDelete(),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'reopen', child: Text('Reopen')),
+              PopupMenuItem(value: 'delete', child: Text('Delete')),
+            ],
+          ),
+        ],
       ),
     );
   }
 }
-
-// ── Goal Card ─────────────────────────────────────────────────────────────────
 
 class _GoalCard extends StatelessWidget {
   final GoalProgress goal;
@@ -561,191 +576,178 @@ class _GoalCard extends StatelessWidget {
     required this.onDelete,
   });
 
-  static IconData _goalIcon(String name) {
+  /// Guesses an icon from the goal's name, in English and Indonesian. A
+  /// wrong guess costs nothing — the name is right beside it — and a page of
+  /// identical flags tells the eye nothing.
+  static IconData goalIcon(String name) {
     final n = name.toLowerCase();
-    if (n.contains('house') || n.contains('home') || n.contains('rumah')) return Icons.home_outlined;
-    if (n.contains('car') || n.contains('mobil') || n.contains('motor')) return Icons.directions_car_outlined;
-    if (n.contains('travel') || n.contains('trip') || n.contains('vacation') || n.contains('liburan')) return Icons.flight_outlined;
-    if (n.contains('education') || n.contains('school') || n.contains('college') || n.contains('kuliah')) return Icons.school_outlined;
-    if (n.contains('emergency') || n.contains('dana darurat')) return Icons.shield_outlined;
-    if (n.contains('retire') || n.contains('pensiun')) return Icons.elderly_outlined;
-    if (n.contains('health') || n.contains('medical') || n.contains('kesehatan')) return Icons.favorite_outline;
-    if (n.contains('business') || n.contains('bisnis') || n.contains('usaha')) return Icons.business_center_outlined;
+    if (n.contains('house') || n.contains('home') || n.contains('rumah')) {
+      return Icons.home_outlined;
+    }
+    if (n.contains('car') || n.contains('mobil') || n.contains('motor')) {
+      return Icons.directions_car_outlined;
+    }
+    if (n.contains('travel') ||
+        n.contains('trip') ||
+        n.contains('vacation') ||
+        n.contains('liburan') ||
+        n.contains('japan')) {
+      return Icons.flight_outlined;
+    }
+    if (n.contains('education') ||
+        n.contains('school') ||
+        n.contains('college') ||
+        n.contains('kuliah')) {
+      return Icons.school_outlined;
+    }
+    if (n.contains('emergency') || n.contains('darurat')) {
+      return Icons.shield_outlined;
+    }
+    if (n.contains('retire') || n.contains('pensiun')) {
+      return Icons.elderly_outlined;
+    }
+    if (n.contains('health') ||
+        n.contains('medical') ||
+        n.contains('kesehatan')) {
+      return Icons.favorite_outline;
+    }
+    if (n.contains('business') ||
+        n.contains('bisnis') ||
+        n.contains('usaha')) {
+      return Icons.business_center_outlined;
+    }
+    if (n.contains('laptop') || n.contains('phone') || n.contains('gadget')) {
+      return Icons.laptop_mac_outlined;
+    }
     return Icons.flag_outlined;
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final isCompleted = goal.status == 'COMPLETED';
-    final isCancelled = goal.status == 'CANCELLED';
-    final pct = goal.progressPct.clamp(0.0, 100.0);
-    final barColor = isCompleted ? AppColors.income : cs.primary;
+    final cancelled = goal.status == 'CANCELLED';
+    final completed = goal.status == 'COMPLETED';
+    final fraction = (goal.progressPct / 100).clamp(0.0, 1.0);
+
+    final (String label, StatusTone tone) = completed
+        ? ('Completed', StatusTone.positive)
+        : cancelled
+            ? ('Cancelled', StatusTone.neutral)
+            : ('In progress', StatusTone.brand);
+
+    // Gold, as in the reference, for a goal still being filled; sage once it
+    // is met. A cancelled goal's ring is muted so it recedes.
+    final ringColor = completed
+        ? AppColors.income
+        : cancelled
+            ? theme.colorScheme.outline
+            : AppColors.warning;
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Icon-in-circle
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: cs.primary.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
+      child: InkWell(
+        onTap: onEdit,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 10, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  IconChip.forName(
+                    goal.goalName,
+                    icon: goalIcon(goal.goalName),
+                    size: 38,
                   ),
-                  child: Icon(_goalIcon(goal.goalName), color: cs.primary, size: 20),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        goal.goalName,
-                        style: theme.textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${formatRupiah(goal.currentAmount)} / ${formatRupiah(goal.targetAmount)}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: cs.onSurface.withValues(alpha: 0.6),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _StatusChip(status: goal.status),
-                PopupMenuButton<String>(
-                  icon: Icon(Icons.more_vert, size: 18, color: cs.onSurface.withValues(alpha: 0.5)),
-                  onSelected: (action) {
-                    switch (action) {
-                      case 'edit': onEdit();
-                      case 'reopen': onReopen();
-                      case 'cancel': onCancel();
-                      case 'delete': onDelete();
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(
-                        value: 'edit',
-                        child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Edit'), dense: true, visualDensity: VisualDensity.compact)),
-                    if (isCompleted)
-                      const PopupMenuItem(
-                          value: 'reopen',
-                          child: ListTile(leading: Icon(Icons.refresh), title: Text('Reopen'), dense: true, visualDensity: VisualDensity.compact)),
-                    if (!isCancelled)
-                      const PopupMenuItem(
-                          value: 'cancel',
-                          child: ListTile(leading: Icon(Icons.cancel_outlined), title: Text('Cancel'), dense: true, visualDensity: VisualDensity.compact)),
-                    const PopupMenuItem(
-                        value: 'delete',
-                        child: ListTile(
-                            leading: Icon(Icons.delete_outline, color: AppColors.expense),
-                            title: Text('Delete', style: TextStyle(color: AppColors.expense)),
-                            dense: true,
-                            visualDensity: VisualDensity.compact)),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // Progress bar
-            Row(
-              children: [
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: pct / 100,
-                      minHeight: 6,
-                      backgroundColor: cs.surfaceContainerHighest,
-                      valueColor: AlwaysStoppedAnimation(barColor),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      goal.goalName,
+                      style: theme.textTheme.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  '${pct.toStringAsFixed(0)}%',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: barColor,
+                  const SizedBox(width: 8),
+                  StatusBadge(label, tone: tone),
+                  PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_horiz, size: 20),
+                    tooltip: 'More',
+                    onSelected: (v) => switch (v) {
+                      'edit' => onEdit(),
+                      'reopen' => onReopen(),
+                      'cancel' => onCancel(),
+                      _ => onDelete(),
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                      if (completed || cancelled)
+                        const PopupMenuItem(
+                            value: 'reopen', child: Text('Reopen'))
+                      else
+                        const PopupMenuItem(
+                            value: 'cancel', child: Text('Cancel goal')),
+                      const PopupMenuItem(
+                          value: 'delete', child: Text('Delete')),
+                    ],
                   ),
-                ),
-              ],
-            ),
-
-            if (goal.remainingAmount > 0 && !isCompleted) ...[
-              const SizedBox(height: 6),
-              Text(
-                '${formatRupiah(goal.remainingAmount)} remaining',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: cs.onSurface.withValues(alpha: 0.5),
-                ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  ProgressRing(value: fraction, color: ringColor),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text(
+                                formatRupiah(goal.currentAmount),
+                                style: theme.textTheme.headlineSmall,
+                              ),
+                              const SizedBox(width: 6),
+                              Text('saved',
+                                  style: theme.textTheme.bodySmall),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'of ${formatRupiah(goal.targetAmount)}',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurface
+                                .withValues(alpha: 0.6),
+                          ),
+                        ),
+                        if (!completed && goal.remainingAmount > 0) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            '${formatRupiah(goal.remainingAmount)} to go',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 }
-
-class _StatusChip extends StatelessWidget {
-  final String status;
-
-  const _StatusChip({required this.status});
-
-  @override
-  Widget build(BuildContext context) {
-    final Color bg;
-    final Color fg;
-    final String label;
-
-    switch (status) {
-      case 'IN_PROGRESS':
-        bg = AppColors.investment.withOpacity(0.12);
-        fg = AppColors.investment;
-        label = 'In Progress';
-      case 'COMPLETED':
-        bg = AppColors.income.withOpacity(0.12);
-        fg = AppColors.income;
-        label = 'Completed';
-      default:
-        bg = Colors.grey.withOpacity(0.12);
-        fg = Colors.grey.shade600;
-        label = 'Cancelled';
-    }
-
-    return Container(
-      padding:
-          const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-            fontSize: 11, fontWeight: FontWeight.w600, color: fg),
-      ),
-    );
-  }
-}
-
-// ── Empty State ───────────────────────────────────────────────────────────────
 
 class _EmptyState extends StatelessWidget {
   const _EmptyState();

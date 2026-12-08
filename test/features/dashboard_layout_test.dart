@@ -98,8 +98,41 @@ ScrollableState _scrollableIn(WidgetTester tester, Key key) =>
           .first,
     );
 
+/// How far apart two cards' *titles* may sit and still be in the same band.
+/// It is not zero because these cards are not built alike: one carries its
+/// heading inside the card, the others above it. A band is ~320px tall, so
+/// anything this close is unambiguously on the same line.
+const double _sameBand = 48;
+
 const _wideScroll = Key('dashboard-wide-scroll');
+const _narrowScroll = Key('dashboard-narrow-scroll');
 const _categoryList = Key('dashboard-expense-category-list');
+
+/// Scrolls [page] until [finder] exists and returns its rect in *page*
+/// coordinates — the viewport rect shifted by however far we had to scroll.
+///
+/// The dashboard is a lazy list, so a card below the fold is not merely
+/// off-screen: it has not been built, and a plain `find.text` returns nothing.
+/// Every test that compares two cards' positions has to bring both into the
+/// list's cache window first, and the raw screen rects are then relative to
+/// different scroll offsets, which is why they get translated back.
+Future<Rect> _reveal(
+  WidgetTester tester,
+  Finder finder, {
+  Key page = _wideScroll,
+}) async {
+  final position = _scrollableIn(tester, page).position;
+  final max = position.maxScrollExtent;
+  for (var step = 0; step <= 20; step++) {
+    final offset = max * (step / 20);
+    position.jumpTo(offset);
+    await tester.pumpAndSettle();
+    if (finder.evaluate().length == 1) {
+      return tester.getRect(finder).translate(0, offset);
+    }
+  }
+  throw TestFailure('nothing matched $finder anywhere down the page');
+}
 
 void main() {
   // ── TC-DL-001: the page scrolls ───────────────────────────────────────────
@@ -143,6 +176,7 @@ void main() {
       final db = _openTestDb();
       await _seed(db);
       await _pumpAt(tester, db, const Size(1440, 810));
+      await _reveal(tester, find.byKey(_categoryList));
 
       final inner = _scrollableIn(tester, _categoryList).position;
       expect(
@@ -157,6 +191,7 @@ void main() {
       final db = _openTestDb();
       await _seed(db);
       await _pumpAt(tester, db, const Size(1440, 810));
+      await _reveal(tester, find.byKey(_categoryList));
 
       final cardBottom = tester.getRect(find.byKey(_categoryList)).bottom;
       // Top 5 by amount, plus the rolled-up "Other" row.
@@ -185,6 +220,7 @@ void main() {
       final db = _openTestDb();
       await _seed(db);
       await _pumpAt(tester, db, const Size(1440, 810));
+      await _reveal(tester, find.byKey(_categoryList));
 
       // 4.0jt of 17.5jt total.
       expect(
@@ -224,39 +260,57 @@ void main() {
   // ── TC-DL-004: column count follows width ─────────────────────────────────
 
   group('TC-DL-004 — bands drop to two columns on a narrow desktop', () {
-    testWidgets('at 1180px the bands are two cards wide', (tester) async {
+    // "Getting started", the allocation bar and the budget card are the three
+    // half-height sections, each a third of a band wide. How many of them end
+    // up side by side is the clearest read-out of the column count.
+    testWidgets('at 1180px two of the small cards share a band',
+        (tester) async {
       final db = _openTestDb();
       await _seed(db);
       await _pumpAt(tester, db, const Size(1180, 800));
-      // The page list builds lazily, so bring the lower bands into view first.
-      final position = _scrollableIn(tester, _wideScroll).position;
-      position.jumpTo(position.maxScrollExtent * 0.45);
-      await tester.pumpAndSettle();
 
-      // In the default arrangement the third pair is goals + recent expenses:
-      // two columns pack the same ordered sections two at a time.
-      final goals = tester.getRect(find.text('Goal progress'));
-      final recent = tester.getRect(find.text('Recent Expenses'));
+      final started = await _reveal(tester, find.text('Getting started'));
+      final allocation =
+          await _reveal(tester, find.text('Needs · Wants · Invest'));
+      final budget = await _reveal(tester, find.text('Budget overview'));
+
       expect(
-        (goals.top - recent.top).abs(),
-        lessThan(1),
-        reason: 'below 1280 sections pair up instead of going three across',
+        (started.top - allocation.top).abs(),
+        lessThan(_sameBand),
+        reason: 'the first two small cards still pair up',
       );
-      expect(goals.left, lessThan(recent.left));
+      expect(started.left, lessThan(allocation.left));
+      expect(
+        budget.top,
+        greaterThan(allocation.bottom),
+        reason: 'below 1280 the third one drops to the next band',
+      );
     });
 
-    testWidgets('at 1440px the goals card sits in the first band',
-        (tester) async {
+    testWidgets('at 1440px three small cards share a band', (tester) async {
       final db = _openTestDb();
       await _seed(db);
       await _pumpAt(tester, db, const Size(1440, 810));
 
-      final trend = tester.getRect(find.text('Expenses by category'));
-      final goals = tester.getRect(find.text('Goal progress'));
+      final allocation =
+          await _reveal(tester, find.text('Needs · Wants · Invest'));
+      final budget = await _reveal(tester, find.text('Budget overview'));
+      final trend = await _reveal(tester, find.text('Trend'));
+
       expect(
-        (goals.top - trend.top).abs(),
-        lessThan(1),
-        reason: 'at 1280+ the first band is three cards wide',
+        budget.left,
+        greaterThan(allocation.left),
+        reason: 'at 1280+ the budget card sits beside the allocation bar',
+      );
+      expect(
+        (budget.top - allocation.top).abs(),
+        lessThan(_sameBand),
+        reason: 'and on the same line',
+      );
+      expect(
+        trend.top,
+        greaterThan(budget.bottom),
+        reason: 'the next band starts below them',
       );
     });
   });
@@ -278,8 +332,11 @@ void main() {
       );
       await _pumpAt(tester, db, const Size(1440, 810));
 
+      // Reveal something from the bottom band first, so the whole page has
+      // been built and "not rendered" cannot just mean "not reached".
+      await _reveal(tester, find.text('Investment portfolio'));
       expect(find.text('Goal progress'), findsNothing);
-      expect(find.text('Expenses by category'), findsOneWidget);
+      await _reveal(tester, find.text('Expenses by category'));
       expect(tester.takeException(), isNull);
     });
 
@@ -296,12 +353,12 @@ void main() {
       );
       await _pumpAt(tester, db, const Size(1440, 810));
 
-      // It is now in the first band, so it renders without scrolling.
+      // It is now near the top of the page, so it renders without scrolling.
       expect(find.text('Investment portfolio'), findsOneWidget);
-      expect(
-        tester.getRect(find.text('Investment portfolio')).top,
-        lessThan(tester.getRect(find.text('Expenses by category')).top + 1),
-      );
+      final portfolio = tester.getRect(find.text('Investment portfolio'));
+      final categories =
+          await _reveal(tester, find.text('Expenses by category'));
+      expect(portfolio.top, lessThan(categories.top));
     });
 
     testWidgets('hiding everything explains itself instead of going blank',
@@ -345,11 +402,11 @@ void main() {
       );
       await _pumpAt(tester, db, const Size(390, 844));
 
-      expect(find.text('Budget Overview'), findsOneWidget);
-      expect(
-        tester.getRect(find.text('Budget Overview')).top,
-        lessThan(tester.getRect(find.text('Trend')).top),
-      );
+      expect(find.text('Budget overview'), findsOneWidget);
+      final budgetCard = tester.getRect(find.text('Budget overview'));
+      final trend =
+          await _reveal(tester, find.text('Trend'), page: _narrowScroll);
+      expect(budgetCard.top, lessThan(trend.top));
       expect(tester.takeException(), isNull);
     });
   });

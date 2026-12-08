@@ -98,7 +98,9 @@ class _DashboardCustomizeScreenState
                 child: Text(
                   'Drag to reorder, switch off what you do not want, and set '
                   'the width and height of each section. Width applies on a '
-                  'wide screen; on a phone every section is full width.',
+                  'wide screen; on a phone every section is full width. On a '
+                  "wide screen you can also drag a card's right or bottom "
+                  'edge on the dashboard itself.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                   ),
@@ -106,6 +108,12 @@ class _DashboardCustomizeScreenState
               ),
               Expanded(
                 child: ReorderableListView.builder(
+                  // Each row already carries its own handle on the left. Left
+                  // on, this adds Flutter's desktop one — a bare Icons
+                  // .drag_handle — at the trailing edge as well, so every row
+                  // showed two handles and the second one looked like a
+                  // stray equals sign floating under the switch.
+                  buildDefaultDragHandles: false,
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
                   itemCount: layout.slots.length,
                   onReorder: (oldIndex, newIndex) => setState(
@@ -256,8 +264,8 @@ class _SizeControls extends StatelessWidget {
 
   const _SizeControls({required this.slot, required this.onChanged});
 
-  /// Heights snap to this, so dragging produces round numbers instead of 473.
-  static const double _heightStep = 20;
+  /// Shared with the resize grips on the dashboard itself.
+  static const double _heightStep = DashboardLayout.heightStep;
 
   @override
   Widget build(BuildContext context) {

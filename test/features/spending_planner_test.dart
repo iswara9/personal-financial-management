@@ -567,7 +567,7 @@ void _tabTests() {
     // Savings tab is the default.
     expect(find.text('Savings Goals'), findsOneWidget);
     expect(find.text('Spending Plans'), findsOneWidget);
-    expect(find.text('Create Goal'), findsOneWidget);
+    expect(find.text('Create goal'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     // Switch to spending plans.
@@ -577,7 +577,7 @@ void _tabTests() {
     expect(tester.takeException(), isNull);
     // The action button and subtitle follow the tab.
     expect(find.text('New List'), findsOneWidget);
-    expect(find.text('Create Goal'), findsNothing);
+    expect(find.text('Create goal'), findsNothing);
     // And the list itself is on screen.
     expect(find.text('Bali Trip'), findsOneWidget);
 

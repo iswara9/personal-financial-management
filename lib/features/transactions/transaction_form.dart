@@ -334,6 +334,9 @@ class _TransactionFormState extends ConsumerState<TransactionForm> {
           _SectionLabel(label: 'Amount'),
           const SizedBox(height: 6),
           TextFormField(
+            // Keyed so a test can reach this field by name. Finding it by
+            // position broke the moment the form grew another field.
+            key: const Key('transaction-amount'),
             controller: _amountController,
             keyboardType: TextInputType.number,
             inputFormatters: [ThousandsSeparatorInputFormatter()],
