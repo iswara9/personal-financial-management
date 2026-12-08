@@ -4,12 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_ui.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../domain/services/cutoff_change_service.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../dashboard/dashboard_providers.dart';
+import '../grocery/receipt_ai.dart';
 import '../transactions/transaction_providers.dart';
 import 'export_screen.dart';
 import 'import_screen.dart';
@@ -83,6 +85,201 @@ class _TextInputDialogState extends State<_TextInputDialog> {
   }
 }
 
+enum _ApiKeyAction { save, remove }
+
+class _ApiKeyResult {
+  final _ApiKeyAction action;
+
+  /// Trimmed contents of the field; empty when [action] is remove.
+  final String key;
+
+  const _ApiKeyResult(this.action, [this.key = '']);
+}
+
+/// Asks for a Claude API key, used for reading receipt photos.
+///
+/// A StatefulWidget for the same reason as [_TextInputDialog] above: the
+/// controller has to outlive the dismiss animation, and disposing it as soon
+/// as showDialog returns throws "A TextEditingController was used after being
+/// disposed" while the dialog is still fading out.
+///
+/// The field starts empty even when a key is stored. This dialog replaces
+/// rather than edits, because pre-filling it would mean printing the key on
+/// screen — and there is deliberately no reveal toggle, on a machine other
+/// people in the house use.
+/// Three whole percentages. A StatefulWidget because the controllers must
+/// outlive `showDialog`'s future — see the note on [_TextInputDialog].
+class _AllocationTargetDialog extends StatefulWidget {
+  final int needs;
+  final int wants;
+  final int invest;
+
+  const _AllocationTargetDialog({
+    required this.needs,
+    required this.wants,
+    required this.invest,
+  });
+
+  @override
+  State<_AllocationTargetDialog> createState() =>
+      _AllocationTargetDialogState();
+}
+
+class _AllocationTargetDialogState extends State<_AllocationTargetDialog> {
+  late final _needs = TextEditingController(text: '${widget.needs}');
+  late final _wants = TextEditingController(text: '${widget.wants}');
+  late final _invest = TextEditingController(text: '${widget.invest}');
+
+  @override
+  void dispose() {
+    _needs.dispose();
+    _wants.dispose();
+    _invest.dispose();
+    super.dispose();
+  }
+
+  int _read(TextEditingController c) {
+    final n = int.tryParse(c.text.trim()) ?? 0;
+    return n.clamp(0, 100);
+  }
+
+  Widget _field(String label, TextEditingController controller, Key key) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          key: key,
+          controller: controller,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            labelText: label,
+            suffixText: '%',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final total = _read(_needs) + _read(_wants) + _read(_invest);
+    return AlertDialog(
+      title: const Text('Target split'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'How you would like each month to divide. The classic split is '
+              '50 / 30 / 20, but the only one that matters is the one you '
+              'will actually keep to.',
+            ),
+            const SizedBox(height: 16),
+            _field('Needs', _needs, const Key('allocation-target-needs')),
+            _field('Wants', _wants, const Key('allocation-target-wants')),
+            _field('Invest', _invest, const Key('allocation-target-invest')),
+            Text(
+              total == 100 ? 'Adds up to 100%.' : 'Adds up to $total%.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: total == 100
+                        ? AppColors.income
+                        : AppColors.warning,
+                  ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('allocation-target-save'),
+          onPressed: () => Navigator.of(context).pop(
+            (_read(_needs), _read(_wants), _read(_invest)),
+          ),
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ApiKeyDialog extends StatefulWidget {
+  final bool hasKey;
+
+  const _ApiKeyDialog({required this.hasKey});
+
+  @override
+  State<_ApiKeyDialog> createState() => _ApiKeyDialogState();
+}
+
+class _ApiKeyDialogState extends State<_ApiKeyDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Claude API key'),
+        // Scrollable: the explanation plus a field is taller than an
+        // AlertDialog gets on a short window or at a large text scale.
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Reading a receipt photo is the one FinLife feature that '
+                'leaves this device: the image is sent to the Claude API, '
+                'which needs your own key from platform.claude.com.\n\n'
+                'The key is stored in this device\'s database only — it is '
+                'never included in an export. About Rp 10 a receipt.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('settings-api-key-field'),
+                controller: _controller,
+                autofocus: true,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: widget.hasKey ? 'Replace key' : 'API key',
+                  hintText: 'sk-ant-…',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          if (widget.hasKey)
+            TextButton(
+              onPressed: () => Navigator.of(context)
+                  .pop(const _ApiKeyResult(_ApiKeyAction.remove)),
+              child: const Text('Remove'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(
+              _ApiKeyResult(_ApiKeyAction.save, _controller.text.trim()),
+            ),
+            child: const Text('Save'),
+          ),
+        ],
+      );
+}
+
 // ── SettingsScreen ────────────────────────────────────────────────────────────
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -93,200 +290,456 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  /// Last four characters of the stored key, or null when none is stored.
+  ///
+  /// Only the tail is held in widget state and only the tail is ever shown:
+  /// the Settings screen has no reason to have the whole key in memory, and a
+  /// masked field that can be revealed is a key sitting on screen behind one
+  /// tap, in a house where other people use the computer.
+  String? _apiKeyHint;
+
+  /// Which model reads receipts. Held in widget state rather than read
+  /// through appSettingsProvider because it only affects this one row.
+  ReceiptModel _receiptModel = ReceiptModel.haiku;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadReceiptSettings();
+  }
+
+  Future<void> _loadReceiptSettings() async {
+    final dao = ref.read(databaseProvider).settingsDao;
+    final key = await dao.getAnthropicApiKey();
+    final model = ReceiptModel.fromKey(await dao.getReceiptModel());
+    if (!mounted) return;
+    setState(() {
+      _apiKeyHint = key == null
+          ? null
+          : '…${key.substring(key.length < 4 ? 0 : key.length - 4)}';
+      _receiptModel = model;
+    });
+  }
+
+  /// Takes a key, or removes the one that is stored.
+  Future<void> _showApiKeyDialog(BuildContext context) async {
+    final result = await showDialog<_ApiKeyResult>(
+      context: context,
+      builder: (_) => _ApiKeyDialog(hasKey: _apiKeyHint != null),
+    );
+    if (result == null) return;
+
+    final dao = ref.read(databaseProvider).settingsDao;
+    switch (result.action) {
+      case _ApiKeyAction.remove:
+        await dao.clearAnthropicApiKey();
+      case _ApiKeyAction.save:
+        // An empty field is a mis-tap, not a request to clear the key —
+        // clearing has its own button.
+        if (result.key.isEmpty) return;
+        await dao.setAnthropicApiKey(result.key);
+    }
+    await _loadReceiptSettings();
+  }
+
+  Future<void> _showAllocationTargetDialog(AppSettings settings) async {
+    final result = await showDialog<(int, int, int)>(
+      context: context,
+      builder: (_) => _AllocationTargetDialog(
+        needs: settings.targetNeeds,
+        wants: settings.targetWants,
+        invest: settings.targetInvest,
+      ),
+    );
+    if (result == null) return;
+    await ref
+        .read(databaseProvider)
+        .settingsDao
+        .setAllocationTarget(result.$1, result.$2, result.$3);
+    ref.invalidate(appSettingsProvider);
+  }
+
   @override
   Widget build(BuildContext context) {
     final settingsAsync = ref.watch(appSettingsProvider);
-    final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: settingsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error: $e')),
-        data: (settings) => ListView(
-          padding: const EdgeInsets.only(bottom: 32),
+      body: SafeArea(
+        child: settingsAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(child: Text('Error: $e')),
+          data: (settings) => PageBody(
+            children: [
+              const PageHeader(
+                title: 'Settings',
+                subtitle: 'Simple preferences for a calmer financial routine.',
+              ),
+              const SizedBox(height: kGutter),
+              const HeroBanner(
+                headline: 'Your money. Your preferences.',
+                body: 'Simple choices for a more comfortable everyday '
+                    'experience.',
+                quote: 'A calmer tomorrow starts today.',
+              ),
+              const SizedBox(height: kGutter),
+              _TwoColumn(
+                left: [
+                  _periodCard(settings),
+                  _appearanceCard(settings),
+                  _receiptCard(),
+                ],
+                right: [
+                  _cashCard(settings),
+                  _allocationCard(settings),
+                  _categoriesCard(),
+                  _adviceCard(),
+                ],
+              ),
+              const SizedBox(height: kGutter),
+              _dataCard(),
+              const SizedBox(height: kGutter),
+              _aboutCard(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Cards ────────────────────────────────────────────────────────────────
+
+  Widget _periodCard(AppSettings settings) => SectionCard(
+        icon: Icons.event_repeat_outlined,
+        title: 'Financial period',
+        subtitle: 'Set your monthly cycle.',
+        child: Column(
           children: [
-            _sectionHeader('Financial Period', theme),
-            _SettingsCard(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.event_repeat_outlined),
-                  title: const Text('Cut-off Day'),
-                  subtitle: Text(
-                    'Day ${settings.cutoffDay} of each month — periods align to your salary cycle',
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurface.withOpacity(0.55),
-                    ),
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _showCutoffDayDialog(context, settings.cutoffDay),
-                ),
-              ],
+            _SettingRow(
+              label: 'Cut-off day',
+              description:
+                  'Day ${settings.cutoffDay} of each month — aligned with '
+                  'your salary cycle.',
+              value: '${settings.cutoffDay}',
+              onTap: () => _showCutoffDayDialog(context, settings.cutoffDay),
             ),
-
-            _sectionHeader('Cash & Net Worth', theme),
-            _SettingsCard(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.account_balance_wallet_outlined),
-                  title: const Text('Opening Cash Balance'),
-                  subtitle: Text(
-                    formatRupiah(settings.openingCashBalance),
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurface.withOpacity(0.55),
-                    ),
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _showOpeningBalanceDialog(
-                    context,
-                    settings.openingCashBalance,
-                  ),
-                ),
-                const Divider(height: 1, indent: 56),
-                ListTile(
-                  leading: const Icon(Icons.today_outlined),
-                  title: const Text('Opening Balance Date'),
-                  subtitle: Text(
-                    formatTableDate(
-                      DateTime.parse(settings.openingBalanceDate),
-                    ),
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurface.withOpacity(0.55),
-                    ),
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _showOpeningBalanceDatePicker(
-                    context,
-                    settings.openingBalanceDate,
-                  ),
-                ),
-              ],
+            const SizedBox(height: 10),
+            _InfoStrip(
+              'Example period: ${_examplePeriod(settings.cutoffDay)}',
             ),
+          ],
+        ),
+      );
 
-            _sectionHeader('Appearance', theme),
-            _SettingsCard(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.palette_outlined),
-                  title: const Text('Theme'),
-                  trailing: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'light', label: Text('Light')),
-                      ButtonSegment(value: 'dark', label: Text('Dark')),
-                    ],
-                    selected: {settings.theme},
-                    style: ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onSelectionChanged: (selected) async {
-                      final db = ref.read(databaseProvider);
-                      await db.settingsDao.setTheme(selected.first);
-                      ref.invalidate(appSettingsProvider);
-                    },
-                  ),
-                ),
-              ],
+  Widget _cashCard(AppSettings settings) => SectionCard(
+        icon: Icons.account_balance_wallet_outlined,
+        title: 'Cash & net worth',
+        subtitle: 'Set your starting point.',
+        child: Column(
+          children: [
+            _SettingRow(
+              label: 'Opening cash balance',
+              description: 'The cash you had when you started tracking.',
+              value: formatRupiah(settings.openingCashBalance),
+              onTap: () => _showOpeningBalanceDialog(
+                context,
+                settings.openingCashBalance,
+              ),
             ),
-
-            _sectionHeader('Categories', theme),
-            _SettingsCard(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.category_outlined),
-                  title: const Text('Categories'),
-                  subtitle: Text(
-                    'Manage income and expense categories',
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurface.withOpacity(0.55),
-                    ),
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const CategoriesManagementPage(),
-                    ),
-                  ),
-                ),
-              ],
+            const SizedBox(height: 10),
+            _SettingRow(
+              label: 'Opening balance date',
+              description: 'When those records begin.',
+              value: formatTableDate(fromIsoDate(settings.openingBalanceDate)),
+              onTap: () => _showOpeningBalanceDatePicker(
+                context,
+                settings.openingBalanceDate,
+              ),
             ),
+          ],
+        ),
+      );
 
-            _sectionHeader('Data', theme),
-            _SettingsCard(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.upload_file_outlined),
-                  title: const Text('Import Data'),
-                  subtitle: Text(
-                    'Bulk-import transactions from an Excel file',
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurface.withOpacity(0.55),
-                    ),
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const ImportDataScreen(),
-                    ),
-                  ),
-                ),
-                const Divider(height: 1, indent: 56),
-                ListTile(
-                  leading: const Icon(Icons.download_outlined),
-                  title: const Text('Export Data'),
-                  subtitle: Text(
-                    'Export transactions, investments and goals to Excel',
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurface.withOpacity(0.55),
-                    ),
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const ExportDataScreen(),
-                    ),
-                  ),
-                ),
-                const Divider(height: 1, indent: 56),
-                ListTile(
-                  leading: Icon(
-                    Icons.delete_sweep_outlined,
-                    color: AppColors.expense,
-                  ),
-                  title: Text(
-                    'Reset Financial Records',
-                    style: TextStyle(color: AppColors.expense),
-                  ),
-                  subtitle: Text(
-                    'Delete all transactions, investments, goals, budgets and '
-                    'spending plans. Categories and settings are kept.',
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurface.withOpacity(0.55),
-                    ),
-                  ),
-                  onTap: _confirmReset,
-                ),
-              ],
+  Widget _allocationCard(AppSettings settings) => SectionCard(
+        icon: Icons.pie_chart_outline,
+        title: 'Needs · Wants · Invest',
+        subtitle: 'The split you are aiming for.',
+        child: Column(
+          children: [
+            _SettingRow(
+              key: const Key('settings-allocation-target-row'),
+              label: 'Target split',
+              description: 'Compared against what you actually spent.',
+              value: '${settings.targetNeeds} / ${settings.targetWants} / '
+                  '${settings.targetInvest}',
+              onTap: () => _showAllocationTargetDialog(settings),
             ),
+            const SizedBox(height: 10),
+            _SettingRow(
+              label: 'Show the target on the dashboard',
+              description: 'Prints your target beside the actual figures.',
+              trailing: Switch.adaptive(
+                key: const Key('settings-allocation-target-switch'),
+                value: settings.showAllocationTarget,
+                onChanged: (v) async {
+                  await ref
+                      .read(databaseProvider)
+                      .settingsDao
+                      .setShowAllocationTarget(v);
+                  ref.invalidate(appSettingsProvider);
+                },
+              ),
+            ),
+            if (settings.targetNeeds +
+                    settings.targetWants +
+                    settings.targetInvest !=
+                100) ...[
+              const SizedBox(height: 10),
+              // Not blocked, only pointed out: an 80% target is a legitimate
+              // thing to aim for when the rest is already committed.
+              _InfoStrip(
+                'Your target adds up to '
+                '${settings.targetNeeds + settings.targetWants + settings.targetInvest}%, '
+                'not 100%.',
+              ),
+            ],
+          ],
+        ),
+      );
 
-            _sectionHeader('About', theme),
-            _SettingsCard(
+  Widget _appearanceCard(AppSettings settings) => SectionCard(
+        icon: Icons.palette_outlined,
+        title: 'Appearance',
+        subtitle: 'Choose a comfortable view.',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Theme', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 10),
+            Row(
               children: [
-                ListTile(
-                  leading: const Icon(Icons.info_outlined),
-                  title: const Text('FinLife 0.1.0'),
-                  subtitle: Text(
-                    'Track now, Discipline Forever',
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurface.withOpacity(0.55),
+                for (final option in const [('light', 'Light'), ('dark', 'Dark')])
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        right: option.$1 == 'light' ? 12 : 0,
+                      ),
+                      child: _ThemePreview(
+                        label: option.$2,
+                        dark: option.$1 == 'dark',
+                        selected: settings.theme == option.$1,
+                        onTap: () async {
+                          await ref
+                              .read(databaseProvider)
+                              .settingsDao
+                              .setTheme(option.$1);
+                          ref.invalidate(appSettingsProvider);
+                        },
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ],
         ),
-      ),
-    );
+      );
+
+  Widget _categoriesCard() => SectionCard(
+        icon: Icons.category_outlined,
+        title: 'Categories',
+        subtitle: 'Keep your money organised.',
+        child: Column(
+          children: [
+            _SettingRow(
+              label: 'Manage categories',
+              description: 'Organise your income and expense categories.',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const CategoriesManagementPage(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Decorative, and a hint at what lives behind the row above.
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (final (i, icon) in const [
+                  (0, Icons.restaurant),
+                  (1, Icons.directions_car_filled_outlined),
+                  (2, Icons.shopping_cart_outlined),
+                  (3, Icons.home_outlined),
+                  (4, Icons.bolt_outlined),
+                  (5, Icons.more_horiz),
+                ])
+                  IconChip(
+                    icon: icon,
+                    background: AppColors.categorySoft[i],
+                    foreground: AppColors.categoryInk[i],
+                    size: 42,
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+  Widget _receiptCard() => SectionCard(
+        icon: Icons.document_scanner_outlined,
+        title: 'Receipt scanning',
+        subtitle: 'Use AI to read receipt photos.',
+        child: Column(
+          children: [
+            _SettingRow(
+              key: const Key('settings-api-key'),
+              label: 'Claude API key',
+              description: 'Needed to read receipt photos.',
+              badge: _apiKeyHint == null
+                  ? const StatusBadge('Not set')
+                  : StatusBadge(_apiKeyHint!, tone: StatusTone.positive),
+              onTap: () => _showApiKeyDialog(context),
+            ),
+            const SizedBox(height: 10),
+            _SettingRow(
+              label: 'Reading model',
+              description: _receiptModel == ReceiptModel.haiku
+                  ? 'Haiku · about Rp 10 per receipt (estimate)'
+                  : 'Opus · far more expensive, try it if Haiku misreads',
+              trailing: SegmentedButton<ReceiptModel>(
+                key: const Key('settings-receipt-model'),
+                segments: [
+                  for (final m in ReceiptModel.values)
+                    ButtonSegment(value: m, label: Text(m.label)),
+                ],
+                selected: {_receiptModel},
+                showSelectedIcon: false,
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                ),
+                onSelectionChanged: (selected) async {
+                  final choice = selected.first;
+                  await ref
+                      .read(databaseProvider)
+                      .settingsDao
+                      .setReceiptModel(choice.key);
+                  if (mounted) setState(() => _receiptModel = choice);
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _adviceCard() => SectionCard(
+        icon: Icons.spa_outlined,
+        title: 'Make your settings work for you',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Your cut-off day keeps reports aligned with your salary '
+              'cycle. Your opening balance gives your records a starting '
+              'point.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onSurface
+                        .withValues(alpha: 0.65),
+                  ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              decoration: BoxDecoration(
+                color: Theme.of(context).brightness == Brightness.light
+                    ? AppColors.lightPrimarySoft
+                    : AppColors.darkPrimarySoft,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const PullQuote(
+                'Small steps, greater clarity for tomorrow.',
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _dataCard() => SectionCard(
+        icon: Icons.save_alt_outlined,
+        title: 'Data',
+        subtitle: 'Manage your financial data.',
+        child: Column(
+          children: [
+            _SettingRow(
+              icon: Icons.upload_file_outlined,
+              label: 'Import data',
+              description: 'Bulk-import transactions from an Excel file.',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ImportDataScreen(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _SettingRow(
+              icon: Icons.download_outlined,
+              label: 'Export data',
+              description:
+                  'Export transactions, investments and goals to Excel.',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ExportDataScreen(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _SettingRow(
+              icon: Icons.delete_sweep_outlined,
+              label: 'Reset financial records',
+              description:
+                  'Deletes all transactions, investments, goals, budgets and '
+                  'spending plans. Categories and settings are kept.',
+              danger: true,
+              trailing: OutlinedButton(
+                onPressed: _confirmReset,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                  side: const BorderSide(color: AppColors.error),
+                ),
+                child: const Text('Reset records'),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _aboutCard() => SectionCard(
+        icon: Icons.info_outline,
+        title: 'About',
+        child: Row(
+          children: [
+            Text('FinLife 0.1.0',
+                style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(width: 14),
+            Text('Track now, Discipline Forever.',
+                style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      );
+
+  /// "25 Nov – 24 Dec" for a cut-off of 25, so the setting's effect is
+  /// readable without doing the arithmetic.
+  static String _examplePeriod(int cutoff) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, cutoff);
+    final end = DateTime(now.year, now.month + 1, cutoff)
+        .subtract(const Duration(days: 1));
+    return '${start.day} ${months[start.month - 1]} – '
+        '${end.day} ${months[end.month - 1]}';
   }
 
   /// Wipes every financial record, keeping the category taxonomy and
@@ -351,16 +804,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  Widget _sectionHeader(String title, ThemeData theme) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
-        child: Text(
-          title.toUpperCase(),
-          style: theme.textTheme.labelLarge?.copyWith(
-            color: theme.colorScheme.primary,
-            letterSpacing: 1.1,
-          ),
-        ),
-      );
 
   Future<void> _showCutoffDayDialog(
     BuildContext context,
@@ -536,23 +979,284 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
 // ── Shared card wrapper ───────────────────────────────────────────────────────
 
-class _SettingsCard extends StatelessWidget {
-  final List<Widget> children;
+/// Two balanced columns on a wide window, one stack on a narrow one.
+///
+/// Not a Wrap or a GridView: the cards have very different heights, and both
+/// of those leave ragged gaps. Explicit columns let each side flow on its own.
+class _TwoColumn extends StatelessWidget {
+  final List<Widget> left;
+  final List<Widget> right;
 
-  const _SettingsCard({required this.children});
+  const _TwoColumn({required this.left, required this.right});
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Card(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+  Widget build(BuildContext context) {
+    List<Widget> spaced(List<Widget> items) => [
+          for (final item in items) ...[
+            item,
+            if (item != items.last) const SizedBox(height: kGutter),
+          ],
+        ];
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (c.maxWidth < 900) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: spaced([...left, ...right]),
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: spaced(left),
+              ),
+            ),
+            const SizedBox(width: kGutter),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: spaced(right),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// One inset preference row: a label, an explanation, and on the right either
+/// a value with a chevron or a control of its own.
+class _SettingRow extends StatelessWidget {
+  final String label;
+  final String? description;
+  final IconData? icon;
+
+  /// Right-hand value, shown before the chevron.
+  final String? value;
+
+  /// A pill instead of a plain value.
+  final Widget? badge;
+
+  /// A full control — a segmented button, a danger button — instead of a
+  /// value. Suppresses the chevron, since the row is no longer the target.
+  final Widget? trailing;
+
+  final VoidCallback? onTap;
+  final bool danger;
+
+  const _SettingRow({
+    super.key,
+    required this.label,
+    this.description,
+    this.icon,
+    this.value,
+    this.badge,
+    this.trailing,
+    this.onTap,
+    this.danger = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final light = theme.brightness == Brightness.light;
+    final ink = danger ? AppColors.error : theme.colorScheme.onSurface;
+
+    final content = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+      child: Row(
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 19, color: danger ? AppColors.error : null),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: theme.textTheme.titleSmall?.copyWith(color: ink),
+                ),
+                if (description != null) ...[
+                  const SizedBox(height: 2),
+                  Text(description!, style: theme.textTheme.bodySmall),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          if (trailing != null)
+            trailing!
+          else ...[
+            if (badge != null)
+              badge!
+            else if (value != null)
+              Text(value!, style: theme.textTheme.titleSmall),
+            if (onTap != null) ...[
+              const SizedBox(width: 6),
+              Icon(
+                Icons.chevron_right,
+                size: 20,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+
+    final decorated = Container(
+      decoration: BoxDecoration(
+        color: light ? const Color(0xFFFCFAFB) : const Color(0xFF1D151C),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: theme.colorScheme.outline),
+      ),
+      child: content,
+    );
+
+    if (onTap == null) return decorated;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: decorated,
+      ),
+    );
+  }
+}
+
+/// A quiet tinted note under a setting, explaining what it produces.
+class _InfoStrip extends StatelessWidget {
+  final String text;
+
+  const _InfoStrip(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final light = theme.brightness == Brightness.light;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
+      decoration: BoxDecoration(
+        color:
+            light ? AppColors.lightPrimarySoft : AppColors.darkPrimarySoft,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline,
+              size: 16, color: theme.colorScheme.primary),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: theme.textTheme.bodySmall)),
+        ],
+      ),
+    );
+  }
+}
+
+/// A miniature of the interface in each theme, as the reference shows, so
+/// the choice is made by looking rather than by reading two words.
+class _ThemePreview extends StatelessWidget {
+  final String label;
+  final bool dark;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ThemePreview({
+    required this.label,
+    required this.dark,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final bg = dark ? AppColors.darkCard : const Color(0xFFF7F1F4);
+    final bar = dark ? AppColors.darkPrimary : AppColors.lightPrimary;
+    final line = dark
+        ? Colors.white.withValues(alpha: 0.18)
+        : Colors.black.withValues(alpha: 0.10);
+
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.outline,
+              width: selected ? 1.6 : 1,
+            ),
           ),
           child: Column(
-            children: children,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Stack(
+                children: [
+                  Container(
+                    height: 62,
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    padding: const EdgeInsets.all(9),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(width: 26, height: 5, color: bar),
+                        const SizedBox(height: 7),
+                        Container(
+                            width: double.infinity, height: 4, color: line),
+                        const SizedBox(height: 5),
+                        Container(width: 54, height: 4, color: line),
+                      ],
+                    ),
+                  ),
+                  if (selected)
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.check,
+                          size: 12,
+                          color: theme.colorScheme.onPrimary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(label, style: theme.textTheme.titleSmall),
+            ],
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 // ── CategoriesManagementPage ──────────────────────────────────────────────────

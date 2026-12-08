@@ -10,15 +10,20 @@ import 'package:flutter/material.dart';
 /// stored layout has not heard of yet, so a new section shows up for existing
 /// users instead of silently never appearing.
 enum DashboardWidgetId {
+  // Declaration order is the shipped arrangement: DashboardLayout.defaults
+  // walks these in turn and bands pack them by span. A stored layout keeps
+  // its own order, so reordering here only changes what a new user sees.
+  netWorth('net_worth'),
   kpis('kpis'),
+  gettingStarted('getting_started'),
   allocation('allocation'),
+  budget('budget'),
   trend('trend'),
   expensesByCategory('expenses_by_category'),
-  goals('goals'),
   recentExpenses('recent_expenses'),
   topExpenses('top_expenses'),
-  investments('investments'),
-  budget('budget');
+  goals('goals'),
+  investments('investments');
 
   const DashboardWidgetId(this.key);
 
@@ -93,6 +98,24 @@ class DashboardWidgetSpec {
 }
 
 const kDashboardWidgetSpecs = <DashboardWidgetId, DashboardWidgetSpec>{
+  DashboardWidgetId.netWorth: DashboardWidgetSpec(
+    id: DashboardWidgetId.netWorth,
+    title: 'Net worth',
+    description: 'Everything you own minus everything you owe, over time',
+    icon: Icons.eco_rounded,
+    defaultSpan: 6,
+  ),
+  DashboardWidgetId.gettingStarted: DashboardWidgetSpec(
+    id: DashboardWidgetId.gettingStarted,
+    title: 'Getting started',
+    description: 'The five things that make the rest of FinLife work',
+    icon: Icons.star_outline_rounded,
+    defaultSpan: 2,
+    bandHeight: 320,
+    minHeight: 240,
+    maxHeight: 520,
+    fillsHeight: true,
+  ),
   DashboardWidgetId.kpis: DashboardWidgetSpec(
     id: DashboardWidgetId.kpis,
     title: 'Headline figures',
@@ -105,14 +128,18 @@ const kDashboardWidgetSpecs = <DashboardWidgetId, DashboardWidgetSpec>{
     title: 'Needs · Wants · Invest',
     description: 'How this period\'s spending split across the three buckets',
     icon: Icons.pie_chart_outline,
-    defaultSpan: 6,
+    defaultSpan: 2,
+    bandHeight: 320,
+    minHeight: 240,
+    maxHeight: 520,
+    fillsHeight: true,
   ),
   DashboardWidgetId.trend: DashboardWidgetSpec(
     id: DashboardWidgetId.trend,
     title: 'Trend',
     description: 'Cash flow or net worth over time',
     icon: Icons.show_chart,
-    defaultSpan: 2,
+    defaultSpan: 3,
     bandHeight: 470,
     fillsHeight: true,
     minHeight: 320,
@@ -123,7 +150,7 @@ const kDashboardWidgetSpecs = <DashboardWidgetId, DashboardWidgetSpec>{
     title: 'Expenses by category',
     description: 'Where the money went, largest first',
     icon: Icons.donut_small_outlined,
-    defaultSpan: 2,
+    defaultSpan: 3,
     bandHeight: 470,
     fillsHeight: true,
     minHeight: 260,
@@ -134,7 +161,7 @@ const kDashboardWidgetSpecs = <DashboardWidgetId, DashboardWidgetSpec>{
     title: 'Goal progress',
     description: 'How far along each savings goal is',
     icon: Icons.flag_outlined,
-    defaultSpan: 2,
+    defaultSpan: 3,
     bandHeight: 470,
     fillsHeight: true,
     minHeight: 300,
@@ -145,7 +172,7 @@ const kDashboardWidgetSpecs = <DashboardWidgetId, DashboardWidgetSpec>{
     title: 'Recent expenses',
     description: 'The latest transactions in this period',
     icon: Icons.receipt_long_outlined,
-    defaultSpan: 2,
+    defaultSpan: 3,
     bandHeight: 440,
     fillsHeight: true,
     minHeight: 240,
@@ -156,7 +183,7 @@ const kDashboardWidgetSpecs = <DashboardWidgetId, DashboardWidgetSpec>{
     title: 'Top 10 expenses',
     description: 'The biggest single transactions',
     icon: Icons.trending_up,
-    defaultSpan: 2,
+    defaultSpan: 3,
     bandHeight: 440,
     fillsHeight: true,
     minHeight: 240,
@@ -167,7 +194,7 @@ const kDashboardWidgetSpecs = <DashboardWidgetId, DashboardWidgetSpec>{
     title: 'Investment portfolio',
     description: 'Portfolio value split by instrument',
     icon: Icons.account_balance_outlined,
-    defaultSpan: 2,
+    defaultSpan: 3,
     bandHeight: 440,
     fillsHeight: true,
     minHeight: 360,
@@ -178,8 +205,8 @@ const kDashboardWidgetSpecs = <DashboardWidgetId, DashboardWidgetSpec>{
     title: 'Budget overview',
     description: 'Spend against the budgets you set',
     icon: Icons.account_balance_wallet_outlined,
-    defaultSpan: 6,
-    bandHeight: 340,
+    defaultSpan: 2,
+    bandHeight: 320,
     fillsHeight: true,
     minHeight: 260,
     maxHeight: 760,

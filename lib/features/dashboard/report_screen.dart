@@ -467,7 +467,7 @@ class _KpiPreview extends ConsumerWidget {
             _PreviewCard(
               label: 'Net Worth',
               value: formatRupiah(kpis.netWorth),
-              accent: AppColors.lightPinkText,
+              accent: AppColors.lightPrimaryText,
             ),
             _PreviewCard(
               label: 'Investment',
@@ -625,7 +625,7 @@ class _SectionGrid extends StatelessWidget {
         Icons.trending_up_outlined,
         'Investment Portfolio',
         'Portfolio breakdown by instrument',
-        AppColors.lightPinkText,
+        AppColors.lightPrimaryText,
         includeInvestments,
       ),
       (

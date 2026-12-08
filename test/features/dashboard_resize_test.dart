@@ -343,7 +343,7 @@ void main() {
     });
 
     test('the self-sizing sections are neither resizable nor narrowable', () {
-      for (final id in [DashboardWidgetId.kpis, DashboardWidgetId.allocation]) {
+      for (final id in [DashboardWidgetId.kpis, DashboardWidgetId.netWorth]) {
         final spec = kDashboardWidgetSpecs[id]!;
         expect(spec.resizable, isFalse, reason: spec.title);
         expect(spec.spanLocked, isTrue, reason: spec.title);
@@ -407,18 +407,36 @@ void main() {
     });
 
     test('a v1 layout and its v2 equivalent render identically', () {
+      // Only thirds, because that is all v1 could say: a card half a row wide
+      // has no v1 spelling, so comparing against today's defaults would
+      // compare the upgrade against a layout v1 could never have stored.
+      const spans = <DashboardWidgetId, int>{
+        DashboardWidgetId.trend: 2,
+        DashboardWidgetId.expensesByCategory: 2,
+        DashboardWidgetId.recentExpenses: 2,
+        DashboardWidgetId.goals: 4,
+        DashboardWidgetId.investments: 2,
+        DashboardWidgetId.budget: 6,
+      };
+      // Decoded, not hand-built: decode appends the sections the stored
+      // layout never heard of, and both sides have to pick up the same tail.
+      final v2 = DashboardLayout.decode(jsonEncode({
+        'v': DashboardLayout.formatVersion,
+        'slots': [
+          for (final e in spans.entries)
+            {'id': e.key.key, 'visible': true, 'span': e.value},
+        ],
+      }));
       final v1 = DashboardLayout.decode(jsonEncode({
         'v': 1,
         'slots': [
-          for (final s in DashboardLayout.defaults().slots)
-            {'id': s.id.key, 'visible': s.visible, 'span': s.span ~/ 2},
+          for (final e in spans.entries)
+            {'id': e.key.key, 'visible': true, 'span': e.value ~/ 2},
         ],
       }));
       expect(
         v1.bands(columns: 6).map((b) => b.slots.map((s) => s.id).toList()),
-        DashboardLayout.defaults()
-            .bands(columns: 6)
-            .map((b) => b.slots.map((s) => s.id).toList()),
+        v2.bands(columns: 6).map((b) => b.slots.map((s) => s.id).toList()),
       );
     });
 

@@ -1,9 +1,11 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/models/provider_types.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_ui.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
 import '../dashboard/dashboard_providers.dart';
@@ -43,11 +45,9 @@ class _InvestmentsScreenState extends ConsumerState<InvestmentsScreen>
     final effectivePeriod =
         _selectedPeriodCode ?? (periodAsync.value ?? '');
 
+    // No floating action button: "Add investment" sits in the page header,
+    // where the reference puts it.
     return Scaffold(
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => context.push('/investments/new'),
-        child: const Icon(Icons.add),
-      ),
       body: Column(
         children: [
           _InvPageHeader(tabController: _tabController),
@@ -86,176 +86,91 @@ class _InvPageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return Material(
-      color: cs.surfaceContainer,
-      elevation: 0,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Investments',
-                        style: theme.textTheme.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Track your investment portfolio',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onSurface.withValues(alpha: 0.72),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          TabBar(
-            controller: tabController,
-            dividerColor: Colors.transparent,
-            labelColor: cs.onSurface,
-            unselectedLabelColor: cs.onSurface.withValues(alpha: 0.6),
-            tabs: const [
-              Tab(text: 'Instruments'),
-              Tab(text: 'Records'),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── KPI Row ───────────────────────────────────────────────────────────────────
-
-class _KpiRow extends ConsumerWidget {
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final totalAsync = ref.watch(investmentKpiTotalProvider);
-    final allocatedAsync = ref.watch(investmentKpiAllocatedProvider);
-
-    final total = totalAsync.value ?? 0;
-    final allocated = allocatedAsync.value ?? 0;
-    final unallocated = total - allocated;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cards = [
-          _KpiCard(title: 'Total Investment', value: formatRupiah(total), accent: AppColors.investment, icon: Icons.trending_up_rounded),
-          _KpiCard(title: 'Goal-Allocated', value: formatRupiah(allocated), accent: AppColors.income, icon: Icons.flag_outlined),
-          _KpiCard(title: 'Unallocated', value: formatRupiah(unallocated), accent: AppColors.warning, icon: Icons.account_balance_wallet_outlined),
-        ];
-        if (constraints.maxWidth >= 500) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: SizedBox(
-              height: 84,
-              child: Row(
-                children: [
-                  Expanded(child: cards[0]),
-                  const SizedBox(width: 10),
-                  Expanded(child: cards[1]),
-                  const SizedBox(width: 10),
-                  Expanded(child: cards[2]),
-                ],
-              ),
-            ),
-          );
-        }
-        return SizedBox(
-          height: 100,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    return Container(
+      color: theme.scaffoldBackgroundColor,
+      padding: const EdgeInsets.fromLTRB(kGutter, kGutter, kGutter, 0),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(width: 160, child: cards[0]),
-              const SizedBox(width: 10),
-              SizedBox(width: 160, child: cards[1]),
-              const SizedBox(width: 10),
-              SizedBox(width: 160, child: cards[2]),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _KpiCard extends StatelessWidget {
-  final String title;
-  final String value;
-  final Color accent;
-  final IconData icon;
-
-  const _KpiCard({
-    required this.title,
-    required this.value,
-    required this.accent,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(icon, color: accent, size: 18),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    title,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: cs.onSurface.withValues(alpha: 0.55),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    value,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: accent,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+              PageHeader(
+                title: 'Investments',
+                subtitle: "See what you've set aside for your future.",
+                actions: [
+                  FilledButton.icon(
+                    onPressed: () => context.push('/investments/new'),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add investment'),
                   ),
                 ],
               ),
-            ),
-          ],
+              const SizedBox(height: 14),
+              TabBar(
+                controller: tabController,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                tabs: const [
+                  Tab(text: 'Instruments'),
+                  Tab(text: 'Records'),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-// ── Instruments Tab ───────────────────────────────────────────────────────────
+/// Portfolio totals, shown as the tinted banner the reference opens this
+/// page with rather than as three separate cards.
+class _KpiRow extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final total = ref.watch(investmentKpiTotalProvider).value ?? 0;
+    final allocated = ref.watch(investmentKpiAllocatedProvider).value ?? 0;
+    final unallocated = total - allocated;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(kGutter, 16, kGutter, 4),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+          child: HeroBanner(
+            quote: 'Build today for a brighter tomorrow.',
+            stats: [
+              StatTile(
+                bare: true,
+                icon: Icons.savings_outlined,
+                label: 'Total investments',
+                value: formatRupiah(total),
+                caption: 'Your recorded investment balance.',
+                iconBackground: AppColors.warningSoft,
+                iconForeground: AppColors.warning,
+              ),
+              StatTile(
+                bare: true,
+                icon: Icons.flag_outlined,
+                label: 'Linked to goals',
+                value: formatRupiah(allocated),
+                iconBackground: AppColors.incomeSoft,
+                iconForeground: AppColors.income,
+              ),
+              StatTile(
+                bare: true,
+                icon: Icons.description_outlined,
+                label: 'Not linked to a goal',
+                value: formatRupiah(unallocated),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _InstrumentsTab extends ConsumerWidget {
   @override
@@ -272,12 +187,185 @@ class _InstrumentsTab extends ConsumerWidget {
             message: 'No instruments yet.\nTap + to add your first investment.',
           );
         }
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: items.length,
-          itemBuilder: (_, i) => _InstrumentCard(item: items[i]),
+        Widget tableFor(bool compact) => TableCard(
+              header: compact ? null : const _InstrumentTableHeader(),
+              child: ListView.separated(
+                padding: EdgeInsets.zero,
+                itemCount: items.length,
+                separatorBuilder: (_, __) => Divider(
+                  height: 1,
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+                itemBuilder: (_, i) =>
+                    _InstrumentCard(item: items[i], compact: compact),
+              ),
+            );
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(kGutter, 4, kGutter, 20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+              child: LayoutBuilder(
+                builder: (context, c) {
+                  // Below this the donut would be squeezed to the point of
+                  // being decoration, so the table takes the whole width.
+                  if (c.maxWidth < 1000) {
+                    return tableFor(c.maxWidth < _kInstrumentTableMinWidth);
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: tableFor(false)),
+                      const SizedBox(width: 16),
+                      // Top-aligned: the card is as tall as its contents,
+                      // and stretching it to the table's height would leave
+                      // a column of empty white beside the legend.
+                      SizedBox(
+                        width: 320,
+                        child: SingleChildScrollView(
+                          child: _AllocationCard(items: items),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
         );
       },
+    );
+  }
+}
+
+/// The donut beside the instrument table: where the portfolio actually sits.
+///
+/// Grouped by type rather than by instrument. Four funds in the same asset
+/// class are one answer to "what am I exposed to", and splitting them into
+/// four slices hides that.
+class _AllocationCard extends StatelessWidget {
+  final List<InstrumentSummaryItem> items;
+
+  const _AllocationCard({required this.items});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    final byType = <String, int>{};
+    for (final item in items) {
+      if (item.investedAmount <= 0) continue;
+      byType.update(
+        item.investmentType,
+        (v) => v + item.investedAmount,
+        ifAbsent: () => item.investedAmount,
+      );
+    }
+    final slices = byType.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final total = slices.fold<int>(0, (sum, e) => sum + e.value);
+
+    if (total == 0) {
+      return SectionCard(
+        icon: Icons.pie_chart_outline,
+        title: 'Allocation',
+        child: Text(
+          'Nothing recorded yet.',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurface.withOpacity(0.55),
+          ),
+        ),
+      );
+    }
+
+    Color colorAt(int i) =>
+        AppColors.chartPalette[i % AppColors.chartPalette.length];
+
+    return SectionCard(
+      icon: Icons.pie_chart_outline,
+      title: 'Allocation',
+      subtitle: 'By instrument type',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 160,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                PieChart(
+                  PieChartData(
+                    sections: [
+                      for (var i = 0; i < slices.length; i++)
+                        PieChartSectionData(
+                          value: slices[i].value.toDouble(),
+                          color: colorAt(i),
+                          radius: 26,
+                          title: '',
+                        ),
+                    ],
+                    centerSpaceRadius: 52,
+                    sectionsSpace: 2,
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${slices.length}',
+                      style: theme.textTheme.titleLarge
+                          ?.copyWith(height: 1.0),
+                    ),
+                    Text(
+                      slices.length == 1 ? 'type' : 'types',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurface.withOpacity(0.55),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (var i = 0; i < slices.length; i++)
+            LegendRow(
+              color: colorAt(i),
+              label: slices[i].key,
+              share: '${(slices[i].value * 100 / total).round()}%',
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Column geometry shared by [_InstrumentTableHeader] and the rows below it.
+const double _kTypeCol = 150;
+
+/// Below this a row folds onto two lines instead of keeping its columns.
+const double _kInstrumentTableMinWidth = 700;
+const double _kValueCol = 180;
+
+class _InstrumentTableHeader extends StatelessWidget {
+  const _InstrumentTableHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelMedium;
+    return Row(
+      children: [
+        Expanded(child: Text('Instrument', style: style)),
+        SizedBox(width: _kTypeCol, child: Text('Type', style: style)),
+        SizedBox(
+          width: _kValueCol,
+          child: Text('Value', style: style, textAlign: TextAlign.end),
+        ),
+        // Matches the chevron each row ends with, so "Value" sits over the
+        // figures rather than a chevron's width to their right.
+        const SizedBox(width: 18),
+      ],
     );
   }
 }
@@ -285,7 +373,10 @@ class _InstrumentsTab extends ConsumerWidget {
 class _InstrumentCard extends ConsumerStatefulWidget {
   final InstrumentSummaryItem item;
 
-  const _InstrumentCard({required this.item});
+  /// Two lines instead of three columns, for a narrow window.
+  final bool compact;
+
+  const _InstrumentCard({required this.item, this.compact = false});
 
   @override
   ConsumerState<_InstrumentCard> createState() => _InstrumentCardState();
@@ -393,63 +484,75 @@ class _InstrumentCardState extends ConsumerState<_InstrumentCard> {
     final theme = Theme.of(context);
     final item = widget.item;
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: _toggleExpanded,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    return InkWell(
+      onTap: _toggleExpanded,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
               Row(
                 children: [
                   _InstrumentIcon(type: item.investmentType),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
+                    child: widget.compact
+                        // The type badge tucks under the name: three columns
+                        // do not fit on a phone.
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.investmentName,
+                                style: theme.textTheme.bodyMedium
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 6),
+                              StatusBadge(item.investmentType),
+                            ],
+                          )
+                        : Text(
+                            item.investmentName,
+                            style: theme.textTheme.bodyMedium
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                  ),
+                  if (!widget.compact)
+                    SizedBox(
+                      width: _kTypeCol,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: StatusBadge(item.investmentType),
+                      ),
+                    ),
+                  SizedBox(
+                    width: widget.compact ? null : _kValueCol,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          item.investmentName,
-                          style: theme.textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 2),
-                        Chip(
-                          label: Text(item.investmentType),
-                          labelStyle: const TextStyle(fontSize: 11),
-                          padding: EdgeInsets.zero,
-                          visualDensity: VisualDensity.compact,
-                          backgroundColor:
-                              theme.colorScheme.surfaceContainerHighest,
-                        ),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        formatRupiah(item.investedAmount),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.investment,
-                        ),
-                      ),
-                      if (item.goalLinked > 0) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          '${formatRupiah(item.goalLinked)} goal-linked',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color:
-                                theme.colorScheme.onSurface.withOpacity(0.55),
+                          formatRupiah(item.investedAmount),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.investment,
                           ),
                         ),
+                        if (item.goalLinked > 0) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            '${formatRupiah(item.goalLinked)} goal-linked',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurface
+                                  .withOpacity(0.55),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                   Icon(
                     _expanded
@@ -554,7 +657,6 @@ class _InstrumentCardState extends ConsumerState<_InstrumentCard> {
                 ),
               ],
             ],
-          ),
         ),
       ),
     );
@@ -729,17 +831,35 @@ class _RecordsTabState extends ConsumerState<_RecordsTab> {
 
               return Stack(
                 children: [
-                  ListView.separated(
+                  Padding(
                     padding: EdgeInsets.fromLTRB(
-                        16, 8, 16, _selectMode ? 72 : 16),
+                        kGutter, 4, kGutter, _selectMode ? 72 : 20),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints:
+                            const BoxConstraints(maxWidth: kMaxContentWidth),
+                        child: LayoutBuilder(
+                          builder: (context, c) {
+                            final compact =
+                                c.maxWidth < _kRecordTableMinWidth;
+                            return TableCard(
+                          header: compact
+                              ? null
+                              : const _RecordTableHeader(),
+                          child: ListView.separated(
+                    padding: EdgeInsets.zero,
                     itemCount: records.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      color: Theme.of(context).colorScheme.outline,
+                    ),
                     itemBuilder: (_, i) {
                       final record = records[i];
                       return _RecordRow(
                         key: ValueKey(record.investmentRecordId),
                         record: record,
                         instrumentName: nameMap[record.investmentId] ?? '—',
+                        compact: compact,
                         isSelectMode: _selectMode,
                         isSelected:
                             _selected.contains(record.investmentRecordId),
@@ -749,6 +869,12 @@ class _RecordsTabState extends ConsumerState<_RecordsTab> {
                             : () => _enterSelect(record.investmentRecordId),
                       );
                     },
+                          ),
+                        );
+                          },
+                        ),
+                      ),
+                    ),
                   ),
                   AnimatedPositioned(
                     duration: const Duration(milliseconds: 220),
@@ -786,6 +912,10 @@ class _RecordsTabState extends ConsumerState<_RecordsTab> {
 class _RecordRow extends StatelessWidget {
   final InvestmentRecordItem record;
   final String instrumentName;
+
+  /// Two lines instead of four columns, for a narrow window.
+  final bool compact;
+
   final bool isSelectMode;
   final bool isSelected;
   final VoidCallback? onToggle;
@@ -795,6 +925,7 @@ class _RecordRow extends StatelessWidget {
     super.key,
     required this.record,
     required this.instrumentName,
+    this.compact = false,
     this.isSelectMode = false,
     this.isSelected = false,
     this.onToggle,
@@ -808,79 +939,173 @@ class _RecordRow extends StatelessWidget {
     final color = isContribution ? AppColors.income : AppColors.expense;
     final sign = isContribution ? '+' : '-';
 
-    final leadingWidget = CircleAvatar(
-      radius: 18,
-      backgroundColor: color.withOpacity(0.12),
-      child: Icon(
-        isContribution ? Icons.arrow_downward : Icons.arrow_upward,
-        color: color,
-        size: 16,
-      ),
-    );
-    final titleWidget = Text(
-      instrumentName,
-      style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-    );
-    final subtitleWidget = Row(
-      children: [
-        Text(
-          formatTableDate(DateTime.parse(record.investmentDate)),
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurface.withOpacity(0.55),
-          ),
-        ),
-        if (record.goalId != null) ...[
-          const SizedBox(width: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(4),
-            ),
+    final dateCell = SizedBox(
+            width: compact ? null : _kRecordDateCol,
             child: Text(
-              'Goal-linked',
-              style: theme.textTheme.labelSmall
-                  ?.copyWith(color: theme.colorScheme.primary),
+              formatTableDate(DateTime.parse(record.investmentDate)),
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurface.withOpacity(0.6),
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-        ],
-      ],
-    );
-    final trailingWidget = Text(
-      '$sign${formatRupiah(record.amount)}',
-      style: theme.textTheme.bodyMedium?.copyWith(
-        fontWeight: FontWeight.bold,
-        color: color,
-      ),
+          );
+
+    final nameCell = Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    isContribution
+                        ? Icons.arrow_downward
+                        : Icons.arrow_upward,
+                    color: color,
+                    size: 16,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    instrumentName,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            );
+
+    final kindCell = SizedBox(
+            width: compact ? null : _kRecordKindCol,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: 6,
+                children: [
+                  StatusBadge(
+                    isContribution ? 'Contribution' : 'Withdrawal',
+                    tone: isContribution
+                        ? StatusTone.positive
+                        : StatusTone.negative,
+                  ),
+                  if (record.goalId != null)
+                    const StatusBadge('Goal-linked', tone: StatusTone.brand),
+                ],
+              ),
+            ),
+          );
+
+    final amountCell = SizedBox(
+            width: compact ? null : _kValueCol,
+            child: Text(
+              '$sign${formatRupiah(record.amount)}',
+              textAlign: TextAlign.end,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          );
+
+    final checkbox = isSelectMode
+        ? [
+            SizedBox(
+              width: 32,
+              child: Checkbox(
+                value: isSelected,
+                onChanged: (_) => onToggle?.call(),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ]
+        : const <Widget>[];
+
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      child: compact
+          ? Row(
+              children: [
+                ...checkbox,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      nameCell,
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          dateCell,
+                          const SizedBox(width: 8),
+                          Flexible(child: kindCell),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                // Not Flexible: that would make it share the free space with
+                // the Expanded beside it and leave the figure floating in
+                // the middle of its half instead of flush right.
+                amountCell,
+              ],
+            )
+          : Row(
+              children: [
+                ...checkbox,
+                dateCell,
+                const SizedBox(width: 12),
+                Expanded(child: nameCell),
+                kindCell,
+                amountCell,
+              ],
+            ),
     );
 
     if (isSelectMode) {
-      return ListTile(
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        leading: Checkbox(
-          value: isSelected,
-          onChanged: (_) => onToggle?.call(),
-        ),
-        title: titleWidget,
-        subtitle: subtitleWidget,
-        trailing: trailingWidget,
-        onTap: onToggle,
-      );
+      return InkWell(onTap: onToggle, child: row);
     }
 
     return GestureDetector(
       onLongPress: onLongPress,
-      child: ListTile(
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        leading: leadingWidget,
-        title: titleWidget,
-        subtitle: subtitleWidget,
-        trailing: trailingWidget,
+      child: InkWell(
         onTap: () =>
             context.push('/investments/edit/${record.investmentRecordId}'),
+        child: row,
       ),
+    );
+  }
+}
+
+/// Column geometry for the Records table. The value column is shared with
+/// the Instruments table so the two tabs line up when you switch between them.
+const double _kRecordDateCol = 96;
+
+/// Below this a record folds onto two lines instead of keeping its columns.
+const double _kRecordTableMinWidth = 720;
+const double _kRecordKindCol = 230;
+
+class _RecordTableHeader extends StatelessWidget {
+  const _RecordTableHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelMedium;
+    return Row(
+      children: [
+        SizedBox(width: _kRecordDateCol, child: Text('Date', style: style)),
+        const SizedBox(width: 12),
+        Expanded(child: Text('Instrument', style: style)),
+        SizedBox(width: _kRecordKindCol, child: Text('Kind', style: style)),
+        SizedBox(
+          width: _kValueCol,
+          child: Text('Amount', style: style, textAlign: TextAlign.end),
+        ),
+      ],
     );
   }
 }

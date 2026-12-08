@@ -208,15 +208,10 @@ void main() {
       await tester.pumpWidget(_app(db));
       await tester.pumpAndSettle();
 
-      Finder rowFor(DashboardWidgetId id) => find.ancestor(
-            of: find.text(kDashboardWidgetSpecs[id]!.title),
-            matching: find.byType(Card),
-          );
-
       // The KPI strip sizes itself, so it cannot be narrowed.
       expect(
         find.descendant(
-          of: rowFor(DashboardWidgetId.kpis),
+          of: await _revealRow(tester, DashboardWidgetId.kpis),
           matching: find.byType(Slider),
         ),
         findsNothing,
@@ -224,7 +219,7 @@ void main() {
       // Two: width and height.
       expect(
         find.descendant(
-          of: rowFor(DashboardWidgetId.trend),
+          of: await _revealRow(tester, DashboardWidgetId.trend),
           matching: find.byType(Slider),
         ),
         findsNWidgets(2),
@@ -236,10 +231,7 @@ void main() {
       await tester.pumpWidget(_app(db));
       await tester.pumpAndSettle();
 
-      final row = find.ancestor(
-        of: find.text(kDashboardWidgetSpecs[DashboardWidgetId.trend]!.title),
-        matching: find.byType(Card),
-      );
+      final row = await _revealRow(tester, DashboardWidgetId.trend);
       expect(
         find.descendant(of: row, matching: find.byType(Slider)),
         findsNWidgets(2),
@@ -259,6 +251,7 @@ void main() {
       await tester.pumpWidget(_app(db));
       await tester.pumpAndSettle();
 
+      await _revealRow(tester, DashboardWidgetId.trend);
       // Drag the width slider all the way right: full width.
       final slider = find.byKey(
         Key('customize-width-${DashboardWidgetId.trend.key}'),

@@ -1,20 +1,15 @@
 import '../../core/models/provider_types.dart';
 
-/// Mobile build (anything with dart:io).
+/// Regex parsing of raw receipt text into candidate stock lines.
 ///
-/// Placeholder until ML Kit is wired in. The plan: `image_picker` to capture
-/// the photo, `google_mlkit_text_recognition` to read it on-device (free, no
-/// network, no account), then [parseReceiptText] to turn the raw text into
-/// lines the user reviews before anything is saved.
+/// Not currently wired to anything. Receipts are now read by Claude from the
+/// photo itself (see receipt_ai.dart), which works on web — where on-device
+/// OCR does not exist at all — and gets the per-unit price and the product
+/// name right far more often than a regex over OCR output can.
 ///
-/// Both packages are mobile-only, which is exactly why this file is reached
-/// through a conditional import rather than a runtime `if`.
-Future<List<ParsedReceiptLine>> scanReceipt() async {
-  throw UnimplementedError(
-    'Receipt scanning is not wired up yet — add image_picker and '
-    'google_mlkit_text_recognition, then call parseReceiptText() on the result.',
-  );
-}
+/// Kept, and kept tested, because it is the half of an offline path that is
+/// hard to write: if an on-device OCR engine is ever added for Android, this
+/// is what turns its text into lines, with no network and no API key.
 
 /// Turns raw OCR text into candidate stock lines.
 ///

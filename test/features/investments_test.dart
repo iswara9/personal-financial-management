@@ -93,7 +93,9 @@ void main() {
 
       expect(find.text('Instruments'), findsOneWidget);
       expect(find.text('Records'), findsOneWidget);
-      expect(find.byType(FloatingActionButton), findsOneWidget);
+      // "Add investment" lives in the page header now, not a floating
+      // button — so assert on the affordance rather than on its old widget.
+      expect(find.text('Add investment'), findsOneWidget);
     });
 
     testWidgets('KPI row is visible with Rp 0 on empty state', (tester) async {

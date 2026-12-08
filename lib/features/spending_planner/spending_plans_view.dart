@@ -179,7 +179,7 @@ class _SummaryRow extends StatelessWidget {
       _StatCard(
         label: 'Budgeted',
         value: formatRupiah(planned),
-        accent: AppColors.lightPinkText,
+        accent: AppColors.lightPrimaryText,
         icon: Icons.event_note_outlined,
       ),
       _StatCard(

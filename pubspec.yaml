@@ -34,6 +34,9 @@ dependencies:
 
   # File picker
   file_picker: ^8.0.7
+  # Receipt scanning posts one image to the Claude API. Dart has no
+  # official Anthropic SDK, so the call is a raw HTTPS POST.
+  http: ^1.2.0
 
   # Utilities
   uuid: ^4.4.2
@@ -56,3 +59,27 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  fonts:
+    # Bundled, not fetched at runtime: FinLife works offline, and a typeface
+    # that needs a network is one the app cannot count on. See
+    # assets/fonts/README.md for licences.
+    - family: Playfair Display
+      fonts:
+        - asset: assets/fonts/PlayfairDisplay-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/PlayfairDisplay-Italic.ttf
+          weight: 400
+          style: italic
+        - asset: assets/fonts/PlayfairDisplay-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlayfairDisplay-Bold.ttf
+          weight: 700
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600

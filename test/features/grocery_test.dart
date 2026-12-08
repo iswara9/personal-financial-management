@@ -9,7 +9,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:finlife/core/database/app_database.dart';
-import 'package:finlife/features/grocery/receipt_scanner_mobile.dart';
+import 'package:finlife/features/grocery/receipt_text_parser.dart';
 
 AppDatabase _openTestDb() => AppDatabase.forTesting(NativeDatabase.memory());
 

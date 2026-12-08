@@ -64,14 +64,18 @@ void main() {
       expect(find.text('Recurring'), findsOneWidget);
     });
 
-    testWidgets('FAB is present on Transactions screen', (tester) async {
+    testWidgets('the add actions sit in the page header', (tester) async {
       final db = _openTestDb();
       await _seedPeriod(db);
 
       await tester.pumpWidget(_buildTestApp(const TransactionsScreen(), db: db));
       await tester.pumpAndSettle();
 
-      expect(find.byType(FloatingActionButton), findsOneWidget);
+      // Both live in the header rather than in floating buttons: a FAB over
+      // the ledger covers its last row.
+      expect(find.text('New transaction'), findsOneWidget);
+      expect(find.text('Batch entry'), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNothing);
     });
   });
 
@@ -112,33 +116,15 @@ void main() {
       await tester.pumpWidget(_buildTestApp(const TransactionForm(), db: db));
       await tester.pumpAndSettle();
 
-      // Find the Amount TextFormField by label text.
-      final amountField = find.ancestor(
-        of: find.text('Amount (Rp) *'),
-        matching: find.byType(TextFormField),
-      );
+      final amountField = find.byKey(const Key('transaction-amount'));
+      expect(amountField, findsOneWidget);
 
-      if (amountField.evaluate().isEmpty) {
-        // The label may be a sibling — search by position instead.
-        final fields = tester.widgetList<TextFormField>(find.byType(TextFormField));
-        expect(fields, isNotEmpty);
-      }
-
-      // Enter non-numeric characters directly.
-      await tester.enterText(
-        find.byType(TextFormField).last, // amount is typically last
-        'abc',
-      );
+      await tester.enterText(amountField, 'abc');
       await tester.pumpAndSettle();
 
-      // The field should contain only digits (input formatter blocks letters).
       final fieldWidget = tester.widget<EditableText>(
-        find.descendant(
-          of: find.byType(TextFormField).last,
-          matching: find.byType(EditableText),
-        ),
+        find.descendant(of: amountField, matching: find.byType(EditableText)),
       );
-      // After input formatter, text should be empty (letters stripped).
       expect(fieldWidget.controller.text, isNot(contains('abc')));
     });
   });

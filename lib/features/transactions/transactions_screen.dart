@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/models/provider_types.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_ui.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../features/budget/budget_providers.dart';
@@ -111,88 +112,6 @@ class _TransactionsScaffold extends ConsumerWidget {
         : ref.watch(transactionKpisProvider(periodCode));
 
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      floatingActionButton: ValueListenableBuilder<bool>(
-        valueListenable: selectModeNotifier,
-        builder: (context, isSelectMode, _) {
-          if (isSelectMode) return const SizedBox.shrink();
-          return AnimatedBuilder(
-            animation: tabController,
-            builder: (context, _) {
-              final isWide = MediaQuery.of(context).size.width >= 600;
-              final isRecurring = tabController.index == 1;
-
-              // On the Recurring tab, keep a single FAB.
-              if (isRecurring) {
-                return isWide
-                    ? FloatingActionButton.extended(
-                        heroTag: 'fab_recurring',
-                        onPressed: () =>
-                            context.push('/transactions/recurring/new'),
-                        icon: const Icon(Icons.add),
-                        label: const Text('New Rule'),
-                      )
-                    : FloatingActionButton(
-                        heroTag: 'fab_recurring',
-                        onPressed: () =>
-                            context.push('/transactions/recurring/new'),
-                        child: const Icon(Icons.add),
-                      );
-              }
-
-              // On the All Transactions tab: primary FAB + secondary Batch Entry.
-              if (isWide) {
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    FloatingActionButton.small(
-                      heroTag: 'fab_batch',
-                      tooltip: 'Batch Entry',
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const BatchEntryScreen(),
-                        ),
-                      ),
-                      child: const Icon(Icons.edit_calendar_outlined),
-                    ),
-                    const SizedBox(height: 10),
-                    FloatingActionButton.extended(
-                      heroTag: 'fab_new',
-                      onPressed: () => context.push('/transactions/new'),
-                      icon: const Icon(Icons.add),
-                      label: const Text('New Transaction'),
-                    ),
-                  ],
-                );
-              }
-
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  FloatingActionButton.small(
-                    heroTag: 'fab_batch',
-                    tooltip: 'Batch Entry',
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const BatchEntryScreen(),
-                      ),
-                    ),
-                    child: const Icon(Icons.edit_calendar_outlined),
-                  ),
-                  const SizedBox(height: 10),
-                  FloatingActionButton(
-                    heroTag: 'fab_new',
-                    onPressed: () => context.push('/transactions/new'),
-                    child: const Icon(Icons.add),
-                  ),
-                ],
-              );
-            },
-          );
-        },
-      ),
       body: Column(
         children: [
           _TxPageHeader(tabController: tabController),
@@ -221,8 +140,11 @@ class _TransactionsScaffold extends ConsumerWidget {
           ),
           // Search bar
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: TextField(
+            padding: const EdgeInsets.fromLTRB(kGutter, 10, kGutter, 0),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+                child: TextField(
               controller: searchController,
               decoration: InputDecoration(
                 hintText: 'Search transactions...',
@@ -254,15 +176,10 @@ class _TransactionsScaffold extends ConsumerWidget {
                     ),
                   ),
                 ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-                filled: true,
-                fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
               ),
               onChanged: onSearchChanged,
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -306,119 +223,67 @@ class _KpiRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cards = [
-          _KpiCard(label: 'Total Income', value: formatRupiah(income), accent: AppColors.income, period: periodCode, icon: Icons.arrow_downward_rounded),
-          _KpiCard(label: 'Total Expense', value: formatRupiah(expense), accent: AppColors.expense, period: periodCode, icon: Icons.arrow_upward_rounded),
-          _KpiCard(label: 'Total Savings', value: formatRupiah(savings), accent: AppColors.investment, period: periodCode, icon: Icons.savings_outlined),
-        ];
-        if (constraints.maxWidth >= 500) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: SizedBox(
-              height: 74,
-              child: Row(
-                children: [
-                  Expanded(child: cards[0]),
-                  const SizedBox(width: 10),
-                  Expanded(child: cards[1]),
-                  const SizedBox(width: 10),
-                  Expanded(child: cards[2]),
-                ],
-              ),
-            ),
-          );
-        }
-        return SizedBox(
-          height: 90,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            children: [
-              SizedBox(width: 150, child: cards[0]),
-              const SizedBox(width: 10),
-              SizedBox(width: 150, child: cards[1]),
-              const SizedBox(width: 10),
-              SizedBox(width: 150, child: cards[2]),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _KpiCard extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color accent;
-  final String period;
-  final IconData icon;
-
-  const _KpiCard({
-    required this.label,
-    required this.value,
-    required this.accent,
-    required this.period,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
+    final tiles = [
+      StatTile(
+        icon: Icons.arrow_downward_rounded,
+        iconBackground: AppColors.incomeSoft,
+        iconForeground: AppColors.income,
+        label: 'Total income',
+        value: formatRupiah(income),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, color: accent, size: 18),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  label,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: cs.onSurface.withValues(alpha: 0.6),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+      StatTile(
+        icon: Icons.arrow_upward_rounded,
+        iconBackground: AppColors.expenseSoft,
+        iconForeground: AppColors.expense,
+        label: 'Total expenses',
+        value: formatRupiah(expense),
+      ),
+      StatTile(
+        icon: Icons.savings_outlined,
+        label: 'Money saved',
+        value: formatRupiah(savings),
+        caption: 'Income minus expenses',
+      ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(kGutter, 16, kGutter, 4),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+          child: LayoutBuilder(
+            builder: (context, c) {
+              if (c.maxWidth < 700) {
+                return Column(
+                  // Stretched: stacked tiles should be one column of equal
+                  // width, not three cards of three widths centred under
+                  // each other.
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final tile in tiles) ...[
+                      tile,
+                      if (tile != tiles.last) const SizedBox(height: 10),
+                    ],
+                  ],
+                );
+              }
+              // IntrinsicHeight, because the tiles should match heights but
+              // this Row sits in a Column with no height to stretch into —
+              // CrossAxisAlignment.stretch alone asks for an infinite one.
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final tile in tiles) ...[
+                      Expanded(child: tile),
+                      if (tile != tiles.last) const SizedBox(width: kGutter),
+                    ],
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: accent,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
+              );
+            },
           ),
-        ],
+        ),
       ),
     );
   }
@@ -592,25 +457,52 @@ class _AllTransactionsTabState extends ConsumerState<_AllTransactionsTab> {
 
         return Stack(
           children: [
-            ListView.separated(
-              padding:
-                  EdgeInsets.fromLTRB(16, 4, 16, _selectMode ? 72 : 88),
-              itemCount: filtered.length,
-              separatorBuilder: (_, __) =>
-                  const Divider(height: 1, indent: 56),
-              itemBuilder: (ctx, i) {
-                final tx = filtered[i];
-                return _TransactionRow(
-                  key: ValueKey(tx.transactionId),
-                  tx: tx,
-                  isSelectMode: _selectMode,
-                  isSelected: _selected.contains(tx.transactionId),
-                  onToggle: () => _toggle(tx.transactionId),
-                  onLongPress: _selectMode
-                      ? null
-                      : () => _enterSelect(tx.transactionId),
-                );
-              },
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                  kGutter, 4, kGutter, _selectMode ? 72 : 20),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(maxWidth: kMaxContentWidth),
+                  // One card holding a column header and the rows, rather
+                  // than rows floating on the page background: the reference
+                  // reads these as a ledger, and a ledger needs an edge.
+                  child: LayoutBuilder(
+                    builder: (context, c) {
+                      // Below this the four columns cannot hold their
+                      // minimum widths, so each row folds onto two lines
+                      // and the column headings go away with them.
+                      final compact = c.maxWidth < _kTableMinWidth;
+                      return TableCard(
+                        header: compact ? null : const _TxTableHeader(),
+                        child: ListView.separated(
+                          padding: EdgeInsets.zero,
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) => Divider(
+                            height: 1,
+                            color: Theme.of(context).colorScheme.outline,
+                          ),
+                          itemBuilder: (ctx, i) {
+                            final tx = filtered[i];
+                            return _TransactionRow(
+                              key: ValueKey(tx.transactionId),
+                              tx: tx,
+                              compact: compact,
+                              isSelectMode: _selectMode,
+                              isSelected:
+                                  _selected.contains(tx.transactionId),
+                              onToggle: () => _toggle(tx.transactionId),
+                              onLongPress: _selectMode
+                                  ? null
+                                  : () => _enterSelect(tx.transactionId),
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
             ),
             AnimatedPositioned(
               duration: const Duration(milliseconds: 220),
@@ -641,8 +533,45 @@ class _AllTransactionsTabState extends ConsumerState<_AllTransactionsTab> {
   }
 }
 
+/// Column geometry shared by [_TxTableHeader] and [_TransactionRow].
+///
+/// Two widgets drawing the same table have to agree on this or the headings
+/// stop sitting over their columns, so the numbers live in one place.
+const double _kDateCol = 64;
+
+/// Below this a row folds onto two lines instead of keeping its columns.
+const double _kTableMinWidth = 720;
+const double _kCategoryCol = 190;
+const double _kAmountCol = 160;
+
+/// The column headings above the ledger.
+class _TxTableHeader extends StatelessWidget {
+  const _TxTableHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelMedium;
+    return Row(
+      children: [
+        SizedBox(width: _kDateCol, child: Text('Date', style: style)),
+        const SizedBox(width: 12),
+        Expanded(child: Text('Description', style: style)),
+        SizedBox(width: _kCategoryCol, child: Text('Category', style: style)),
+        SizedBox(
+          width: _kAmountCol,
+          child: Text('Amount', style: style, textAlign: TextAlign.end),
+        ),
+      ],
+    );
+  }
+}
+
 class _TransactionRow extends ConsumerWidget {
   final TransactionItem tx;
+
+  /// Two lines instead of four columns, for a narrow window.
+  final bool compact;
+
   final bool isSelectMode;
   final bool isSelected;
   final VoidCallback? onToggle;
@@ -651,6 +580,7 @@ class _TransactionRow extends ConsumerWidget {
   const _TransactionRow({
     super.key,
     required this.tx,
+    this.compact = false,
     this.isSelectMode = false,
     this.isSelected = false,
     this.onToggle,
@@ -659,6 +589,11 @@ class _TransactionRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Resolved here rather than inside the chip so the row's icon and its
+    // category pill hash the same string, and so come out the same colour.
+    final categoryName = tx.categoryId == null
+        ? null
+        : _categoryName(ref, tx.categoryId!);
     final isIncome = tx.type == 'INCOME';
     final isInvestment = tx.type.startsWith('INVESTMENT');
     final amountColor = isIncome
@@ -672,50 +607,124 @@ class _TransactionRow extends ConsumerWidget {
     final dateLabel =
         '${date.day.toString().padLeft(2, '0')} ${_monthAbbr(date.month)}';
 
-    final titleWidget = Text(
-      tx.description ?? _typeLabel(tx.type),
-      style: Theme.of(context)
-          .textTheme
-          .bodyMedium
-          ?.copyWith(fontWeight: FontWeight.w500),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+    final nameLabel = tx.description ?? _typeLabel(tx.type);
+
+    final dateCell = SizedBox(
+      width: compact ? null : _kDateCol,
+      child: Text(
+        dateLabel,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurface.withOpacity(0.6),
+              fontWeight: FontWeight.w600,
+            ),
+      ),
     );
-    final subtitleWidget = tx.categoryId != null
-        ? _CategoryChip(categoryId: tx.categoryId!)
-        : tx.type.startsWith('INVESTMENT')
-            ? Chip(
-                label: Text(_typeLabel(tx.type)),
-                padding: EdgeInsets.zero,
-                labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              )
-            : Text(
-                _typeLabel(tx.type),
-                style: Theme.of(context).textTheme.labelSmall,
-              );
-    final trailingWidget = Text(
-      '$amountPrefix${formatRupiah(tx.amount)}',
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: amountColor,
-            fontWeight: FontWeight.w600,
+
+    final nameCell = Row(
+      children: [
+        IconChip.forName(
+          categoryName ?? _typeLabel(tx.type),
+          icon: _typeIcon(tx.type),
+          size: 34,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            nameLabel,
+            style: Theme.of(context)
+                .textTheme
+                .bodyMedium
+                ?.copyWith(fontWeight: FontWeight.w600),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
+        ),
+      ],
+    );
+
+    final categoryCell = SizedBox(
+      width: compact ? null : _kCategoryCol,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: categoryName != null
+            ? _CategoryPill(name: categoryName)
+            : StatusBadge(
+                _typeLabel(tx.type),
+                tone: isInvestment ? StatusTone.brand : StatusTone.neutral,
+              ),
+      ),
+    );
+
+    final amountCell = SizedBox(
+      width: compact ? null : _kAmountCol,
+      child: Text(
+        '$amountPrefix${formatRupiah(tx.amount)}',
+        textAlign: TextAlign.end,
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: amountColor,
+              fontWeight: FontWeight.w700,
+            ),
+      ),
+    );
+
+    final checkbox = isSelectMode
+        ? [
+            SizedBox(
+              width: 32,
+              child: Checkbox(
+                value: isSelected,
+                onChanged: (_) => onToggle?.call(),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ]
+        : const <Widget>[];
+
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      child: compact
+          // Date and category drop under the description rather than
+          // competing with it for a width neither can have.
+          ? Row(
+              children: [
+                ...checkbox,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      nameCell,
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          dateCell,
+                          const SizedBox(width: 8),
+                          Flexible(child: categoryCell),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                // Not Flexible: that would make it share the free space with
+                // the Expanded beside it and leave the figure floating in
+                // the middle of its half instead of flush right.
+                amountCell,
+              ],
+            )
+          : Row(
+              children: [
+                ...checkbox,
+                dateCell,
+                const SizedBox(width: 12),
+                Expanded(child: nameCell),
+                categoryCell,
+                amountCell,
+              ],
+            ),
     );
 
     if (isSelectMode) {
-      return ListTile(
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        leading: Checkbox(
-          value: isSelected,
-          onChanged: (_) => onToggle?.call(),
-        ),
-        title: titleWidget,
-        subtitle: subtitleWidget,
-        trailing: trailingWidget,
-        onTap: onToggle,
-      );
+      return InkWell(onTap: onToggle, child: row);
     }
 
     return GestureDetector(
@@ -747,34 +756,30 @@ class _TransactionRow extends ConsumerWidget {
           return _confirmDelete(context, tx);
         },
         onDismissed: (_) => _doDelete(ref, tx),
-        child: ListTile(
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          leading: SizedBox(
-            width: 40,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  dateLabel,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          ),
-          title: titleWidget,
-          subtitle: subtitleWidget,
-          trailing: trailingWidget,
+        child: InkWell(
           onTap: isInvestment
               ? null
-              : () =>
-                  context.push('/transactions/edit/${tx.transactionId}'),
+              : () => context.push('/transactions/edit/${tx.transactionId}'),
+          child: row,
         ),
       ),
     );
+  }
+
+  /// A glyph for the kind of movement, not for the category: the category
+  /// already has its own chip one column over, and repeating it twice in a
+  /// row reads as noise.
+  IconData _typeIcon(String type) {
+    switch (type) {
+      case 'INCOME':
+        return Icons.south_west_rounded;
+      case 'INVESTMENT_CONTRIBUTION':
+        return Icons.trending_up_rounded;
+      case 'INVESTMENT_WITHDRAWAL':
+        return Icons.trending_down_rounded;
+      default:
+        return Icons.north_east_rounded;
+    }
   }
 
   Future<bool> _confirmDelete(
@@ -826,30 +831,46 @@ class _TransactionRow extends ConsumerWidget {
   }
 }
 
-class _CategoryChip extends ConsumerWidget {
-  final String categoryId;
+/// Looks a category id up in the seeded taxonomy.
+///
+/// Both lists are watched because a transaction row does not know whether the
+/// id belongs to an income or an expense category.
+String? _categoryName(WidgetRef ref, String categoryId) {
+  final all = [
+    ...?ref.watch(categoriesByTypeProvider('EXPENSE')).value,
+    ...?ref.watch(categoriesByTypeProvider('INCOME')).value,
+  ];
+  return all.where((c) => c.categoryId == categoryId).firstOrNull?.name;
+}
 
-  const _CategoryChip({required this.categoryId});
+/// The category column's pill.
+///
+/// Tinted with the category's own accent rather than Material's default grey
+/// chip, so one category is one colour here, in the dashboard breakdown and
+/// on its budget card.
+class _CategoryPill extends StatelessWidget {
+  final String name;
+
+  const _CategoryPill({required this.name});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final catsAsync = ref.watch(categoriesByTypeProvider('EXPENSE'));
-    final incomeCatsAsync = ref.watch(categoriesByTypeProvider('INCOME'));
-
-    final allCats = [
-      ...?catsAsync.value,
-      ...?incomeCatsAsync.value,
-    ];
-    final cat = allCats.where((c) => c.categoryId == categoryId).firstOrNull;
-
-    if (cat == null) return const SizedBox.shrink();
-
-    return Chip(
-      label: Text(cat.name),
-      padding: EdgeInsets.zero,
-      labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  Widget build(BuildContext context) {
+    final i = AppColors.accentIndexFor(name);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.categorySoft[i],
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: AppColors.categoryInk[i],
+              fontWeight: FontWeight.w600,
+            ),
+      ),
     );
   }
 }
@@ -892,13 +913,64 @@ class _RecurringTab extends ConsumerWidget {
             ),
           );
         }
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
-          itemCount: rules.length,
-          separatorBuilder: (_, __) => const Divider(height: 1, indent: 56),
-          itemBuilder: (context, i) => _RecurringRow(rule: rules[i]),
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(kGutter, 4, kGutter, 20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+              child: LayoutBuilder(
+                builder: (context, c) {
+                  final compact = c.maxWidth < _kTableMinWidth;
+                  return TableCard(
+                    header: compact ? null : const _RecurringTableHeader(),
+                    child: ListView.separated(
+                      padding: EdgeInsets.zero,
+                      itemCount: rules.length,
+                      separatorBuilder: (_, __) => Divider(
+                        height: 1,
+                        color: Theme.of(context).colorScheme.outline,
+                      ),
+                      itemBuilder: (context, i) =>
+                          _RecurringRow(rule: rules[i], compact: compact),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
         );
       },
+    );
+  }
+}
+
+/// Column geometry shared by [_RecurringTableHeader] and the rows below it.
+const double _kNextRunCol = 96;
+const double _kFrequencyCol = 140;
+const double _kRuleAmountCol = 150;
+const double _kRuleSwitchCol = 64;
+
+class _RecurringTableHeader extends StatelessWidget {
+  const _RecurringTableHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelMedium;
+    return Row(
+      children: [
+        SizedBox(width: _kNextRunCol, child: Text('Next run', style: style)),
+        const SizedBox(width: 12),
+        Expanded(child: Text('Rule', style: style)),
+        SizedBox(width: _kFrequencyCol, child: Text('Repeats', style: style)),
+        SizedBox(
+          width: _kRuleAmountCol,
+          child: Text('Amount', style: style, textAlign: TextAlign.end),
+        ),
+        SizedBox(
+          width: _kRuleSwitchCol,
+          child: Text('Active', style: style, textAlign: TextAlign.end),
+        ),
+      ],
     );
   }
 }
@@ -906,7 +978,10 @@ class _RecurringTab extends ConsumerWidget {
 class _RecurringRow extends ConsumerWidget {
   final dynamic rule; // RecurringTransactionsTableData
 
-  const _RecurringRow({required this.rule});
+  /// Two lines instead of five columns, for a narrow window.
+  final bool compact;
+
+  const _RecurringRow({required this.rule, this.compact = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -918,57 +993,126 @@ class _RecurringRow extends ConsumerWidget {
             ? AppColors.investment
             : AppColors.expense;
 
+    final theme = Theme.of(context);
     final nextDate = fromIsoDate(rule.nextRunDate);
     final nextLabel = formatTableDate(nextDate);
 
-    return ListTile(
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      leading: CircleAvatar(
-        radius: 20,
-        backgroundColor: amountColor.withOpacity(0.12),
-        child: Icon(
-          isIncome
-              ? Icons.arrow_downward
-              : isInvestment
-                  ? Icons.trending_up
-                  : Icons.arrow_upward,
-          color: amountColor,
-          size: 18,
+    final nextCell = SizedBox(
+      width: compact ? null : _kNextRunCol,
+      child: Text(
+        nextLabel,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: theme.colorScheme.onSurface.withOpacity(0.6),
+          fontWeight: FontWeight.w600,
         ),
       ),
-      title: Text(
-        rule.description,
-        style: Theme.of(context)
-            .textTheme
-            .bodyMedium
-            ?.copyWith(fontWeight: FontWeight.w500),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        '${_freqLabel(rule.frequency)}  ·  Next: $nextLabel',
-        style: Theme.of(context).textTheme.labelSmall,
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            formatRupiah(rule.amount),
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: amountColor,
-                  fontWeight: FontWeight.w600,
-                ),
+    );
+
+    final ruleCell = Row(
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: amountColor.withOpacity(0.12),
+            shape: BoxShape.circle,
           ),
-          const SizedBox(width: 8),
-          Switch.adaptive(
-            value: rule.isActive == 1,
-            onChanged: (v) {},
+          child: Icon(
+            isIncome
+                ? Icons.arrow_downward
+                : isInvestment
+                    ? Icons.trending_up
+                    : Icons.arrow_upward,
+            color: amountColor,
+            size: 16,
           ),
-        ],
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            rule.description,
+            style:
+                theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+
+    final freqCell = SizedBox(
+      width: compact ? null : _kFrequencyCol,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: StatusBadge(_freqLabel(rule.frequency)),
       ),
+    );
+
+    final amountCell = SizedBox(
+      width: compact ? null : _kRuleAmountCol,
+      child: Text(
+        formatRupiah(rule.amount),
+        textAlign: TextAlign.end,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: amountColor,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+
+    final activeSwitch = Switch.adaptive(
+      value: rule.isActive == 1,
+      onChanged: (v) {},
+    );
+
+    return InkWell(
       onTap: () =>
           context.push('/transactions/recurring/edit/${rule.recurringId}'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        child: compact
+            ? Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ruleCell,
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            nextCell,
+                            const SizedBox(width: 8),
+                            Flexible(child: freqCell),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [amountCell, activeSwitch],
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  nextCell,
+                  const SizedBox(width: 12),
+                  Expanded(child: ruleCell),
+                  freqCell,
+                  amountCell,
+                  SizedBox(
+                    width: _kRuleSwitchCol,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: activeSwitch,
+                    ),
+                  ),
+                ],
+              ),
+      ),
     );
   }
 
@@ -1167,50 +1311,66 @@ class _TxPageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    return Material(
-      color: cs.surfaceContainer,
-      elevation: 0,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Transactions',
-                        style: theme.textTheme.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Manage your financial activities',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onSurface.withValues(alpha: 0.72),
-                        ),
-                      ),
-                    ],
-                  ),
+    return Container(
+      color: theme.scaffoldBackgroundColor,
+      padding: const EdgeInsets.fromLTRB(kGutter, kGutter, kGutter, 0),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // The actions follow the tab: "New rule" belongs to Recurring
+              // and would be the wrong verb on All Transactions. They sit up
+              // here rather than in a floating button because the reference
+              // puts every page's primary action beside its title — and a
+              // FAB over a table covers the last row.
+              AnimatedBuilder(
+                animation: tabController,
+                builder: (context, _) => PageHeader(
+                  title: 'Transactions',
+                  subtitle: 'A clear view of your everyday money.',
+                  actions: tabController.index == 1
+                      ? [
+                          FilledButton.icon(
+                            onPressed: () =>
+                                context.push('/transactions/recurring/new'),
+                            icon: const Icon(Icons.add, size: 18),
+                            label: const Text('New rule'),
+                          ),
+                        ]
+                      : [
+                          OutlinedButton.icon(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const BatchEntryScreen(),
+                              ),
+                            ),
+                            icon: const Icon(Icons.edit_calendar_outlined,
+                                size: 18),
+                            label: const Text('Batch entry'),
+                          ),
+                          FilledButton.icon(
+                            onPressed: () => context.push('/transactions/new'),
+                            icon: const Icon(Icons.add, size: 18),
+                            label: const Text('New transaction'),
+                          ),
+                        ],
                 ),
-              ],
-            ),
-          ),
-          TabBar(
-            controller: tabController,
-            dividerColor: Colors.transparent,
-            labelColor: cs.onSurface,
-            unselectedLabelColor: cs.onSurface.withValues(alpha: 0.6),
-            tabs: const [
-              Tab(text: 'All Transactions'),
-              Tab(text: 'Recurring'),
+              ),
+              const SizedBox(height: 14),
+              TabBar(
+                controller: tabController,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                tabs: const [
+                  Tab(text: 'All Transactions'),
+                  Tab(text: 'Recurring'),
+                ],
+              ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }

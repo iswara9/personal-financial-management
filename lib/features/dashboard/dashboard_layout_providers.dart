@@ -33,6 +33,19 @@ class DashboardLayoutNotifier extends AsyncNotifier<DashboardLayout> {
         .setValue(kDashboardLayoutSettingKey, layout.encode());
   }
 
+  /// Shows or hides one section, leaving the rest of the arrangement alone.
+  ///
+  /// This is what a card's own dismiss button calls. It writes the same state
+  /// the Customize screen does, so a dismissed card is simply a hidden one
+  /// and can be brought back from there — rather than a separate flag that
+  /// Customize would know nothing about.
+  Future<void> setVisible(DashboardWidgetId id, bool visible) async {
+    final current = state.value;
+    if (current == null) return;
+    final slot = current.slots.firstWhere((s) => s.id == id);
+    await save(current.replace(slot.copyWith(visible: visible)));
+  }
+
   Future<void> resetToDefaults() => save(DashboardLayout.defaults());
 }
 

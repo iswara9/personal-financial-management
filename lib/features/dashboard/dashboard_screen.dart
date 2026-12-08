@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/database/views/goal_progress_view.dart';
 import '../../core/models/provider_types.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_ui.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/period_calculator.dart';
 import 'dashboard_customize_screen.dart';
@@ -131,6 +132,18 @@ class _DashboardBody extends ConsumerWidget {
     );
   }
 
+  /// "Good morning" / "Good afternoon" / "Good evening".
+  ///
+  /// No name after it: FinLife has no profile, and the reference's
+  /// "Good evening, Sarah" would mean inventing one. The greeting alone
+  /// still does the job of marking this as the day's starting page.
+  static String _greeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 18) return 'Good afternoon';
+    return 'Good evening';
+  }
+
   /// Opens the drag-and-drop editor.
   void _customize(BuildContext context) => Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -145,6 +158,14 @@ class _DashboardBody extends ConsumerWidget {
   /// height and wrapped in a scroll view by [_buildWide].
   Widget _sectionFor(DashboardWidgetId id, {bool fillHeight = false}) {
     switch (id) {
+      case DashboardWidgetId.netWorth:
+        return _NetWorthHero(
+          periodCode: periodCode,
+          isYearly: isYearly,
+          selectedYear: selectedYear,
+        );
+      case DashboardWidgetId.gettingStarted:
+        return _GettingStartedSection(fillHeight: fillHeight);
       case DashboardWidgetId.kpis:
         return _KpiSection(
           periodCode: periodCode,
@@ -156,6 +177,7 @@ class _DashboardBody extends ConsumerWidget {
           periodCode: periodCode,
           isYearly: isYearly,
           selectedYear: selectedYear,
+          fillHeight: fillHeight,
         );
       case DashboardWidgetId.trend:
         return _TrendChartSection(
@@ -204,6 +226,15 @@ class _DashboardBody extends ConsumerWidget {
       key: const Key('dashboard-narrow-scroll'),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
+        // Same opening as the wide layout. Its actions are not repeated:
+        // on a phone Customize is the icon button in the row below, and
+        // the page would otherwise open with two rows of buttons before
+        // any of the user's own figures.
+        PageHeader(
+          title: _greeting(),
+          subtitle: 'Small steps today. A more confident tomorrow.',
+        ),
+        const SizedBox(height: 16),
         LayoutBuilder(
           builder: (context, c) {
             final selector = isYearly
@@ -295,8 +326,6 @@ class _DashboardBody extends ConsumerWidget {
     DashboardLayout layout,
     WidgetRef ref,
   ) {
-    final theme = Theme.of(context);
-
     // ── Resizing from the page itself ──────────────────────────────────
     // Each preview replaces the whole layout rather than mutating a slot,
     // because a width change repacks the bands: widening one card can push
@@ -450,77 +479,23 @@ class _DashboardBody extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 24),
       children: [
         // ── Page header ──────────────────────────────────────────────────
+        // Title on the left; which period, and the two page-level actions,
+        // clustered on the right. The reference keeps the scope controls
+        // beside the actions rather than on a strip of their own, which
+        // buys the content a whole row of vertical space.
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Financial overview',
-                      style: theme.textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'A clearer view of your financial life.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              OutlinedButton.icon(
-                key: const Key('dashboard-customize-button'),
-                onPressed: () => _customize(context),
-                icon: const Icon(Icons.tune, size: 16),
-                label: const Text('Customize'),
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const ReportScreen(),
-                  ),
-                ),
-                icon: const Icon(Icons.download_outlined, size: 16),
-                label: const Text('Export report'),
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ],
+          padding: const EdgeInsets.fromLTRB(kGutter, kGutter, kGutter, 14),
+          child: _DashboardHeader(
+            greeting: _greeting(),
+            selector: selectorRow,
+            isYearly: isYearly,
+            onToggleYearly: onToggleYearly,
+            onCustomize: () => _customize(context),
+            onExport: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ReportScreen()),
+            ),
           ),
         ),
-
-        // ── Period / year selector + toggle ──────────────────────────────
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-          child: Row(
-            children: [
-              Expanded(child: selectorRow),
-              const SizedBox(width: 16),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Monthly')),
-                  ButtonSegment(value: true, label: Text('Yearly')),
-                ],
-                selected: {isYearly},
-                onSelectionChanged: (s) => onToggleYearly(s.first),
-                style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
 
         // ── Content bands, in the user's arrangement ─────────────────────
         ...bands,
@@ -531,6 +506,138 @@ class _DashboardBody extends ConsumerWidget {
             child: _HiddenEverything(onCustomize: () => _customize(context)),
           ),
       ],
+    );
+  }
+}
+
+/// The dashboard's opening row: who is being greeted on the left, and on the
+/// right which period is on screen plus what can be done with it.
+/// How much of the header row the period selector and the buttons get. The
+/// selector needs about 300 of it; the two buttons take the rest.
+const double _kControlsWidth = 620;
+
+class _DashboardHeader extends StatelessWidget {
+  final String greeting;
+
+  /// The period dropdown and its date range, or the year picker.
+  final Widget selector;
+
+  final bool isYearly;
+  final ValueChanged<bool> onToggleYearly;
+  final VoidCallback onCustomize;
+  final VoidCallback onExport;
+
+  const _DashboardHeader({
+    required this.greeting,
+    required this.selector,
+    required this.isYearly,
+    required this.onToggleYearly,
+    required this.onCustomize,
+    required this.onExport,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(greeting, style: theme.textTheme.headlineLarge),
+        const SizedBox(height: 2),
+        Text('Your financial overview', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text(
+          'Small steps today. A more confident tomorrow.',
+          style: theme.textTheme.bodyMedium?.copyWith(color: _mutedInk(context)),
+        ),
+      ],
+    );
+
+    final actions = [
+      OutlinedButton.icon(
+        key: const Key('dashboard-customize-button'),
+        onPressed: onCustomize,
+        icon: const Icon(Icons.tune, size: 16),
+        label: const Text('Customize'),
+      ),
+      OutlinedButton.icon(
+        onPressed: onExport,
+        icon: const Icon(Icons.download_outlined, size: 16),
+        label: const Text('Export report'),
+      ),
+    ];
+
+    final toggle = SegmentedButton<bool>(
+      segments: const [
+        ButtonSegment(value: false, label: Text('Monthly')),
+        ButtonSegment(value: true, label: Text('Yearly')),
+      ],
+      selected: {isYearly},
+      onSelectionChanged: (s) => onToggleYearly(s.first),
+      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+    );
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        // Below this the title and the controls cannot share a line without
+        // the greeting ellipsising away to nothing: the controls alone need
+        // _kControlsWidth, and the title needs roughly 400 to read.
+        if (c.maxWidth < _kControlsWidth + 420) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              title,
+              const SizedBox(height: 14),
+              selector,
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [toggle, ...actions],
+              ),
+            ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: title),
+            const SizedBox(width: 20),
+            // A fixed slice, not a second Expanded/Flexible: two flexible
+            // children split the row evenly, which leaves the period selector
+            // too little to draw its dropdown and overflows it. The title
+            // takes whatever is left over instead.
+            SizedBox(
+              width: _kControlsWidth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Flexible so a long date range ellipsises instead of
+                      // pushing the buttons off the row.
+                      Flexible(child: selector),
+                      const SizedBox(width: 16),
+                      for (var i = 0; i < actions.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 10),
+                        actions[i],
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  toggle,
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -708,7 +815,18 @@ class _KpiSection extends ConsumerWidget {
     final kpisAsync = isYearly
         ? ref.watch(dashboardKpisForYearProvider(selectedYear))
         : ref.watch(dashboardKpisProvider(periodCode));
+    // Null until it resolves, and null forever when there is no period before
+    // this one. Either way the tiles render; only the badges wait.
+    final previous = ref
+        .watch(previousPeriodKpisProvider(
+          periodCode: periodCode,
+          isYearly: isYearly,
+          selectedYear: selectedYear,
+        ))
+        .value;
     final theme = Theme.of(context);
+    final caption = isYearly ? 'vs last year' : 'vs last period';
+    final span = isYearly ? 'this year' : 'this period';
 
     return kpisAsync.when(
       loading: () => const SizedBox(
@@ -721,64 +839,79 @@ class _KpiSection extends ConsumerWidget {
       ),
       data: (kpis) => LayoutBuilder(
         builder: (ctx, constraints) {
+          // Net worth is not here: it has the hero above. Four figures is
+          // also what fits across a row without the values ellipsising.
           final cards = [
             _KpiCard(
               title: 'Income',
               value: formatRupiah(kpis.totalIncome),
               accentColor: AppColors.income,
-              subtitle: 'Total income',
-              icon: Icons.trending_up_rounded,
+              subtitle: 'Total income $span',
+              icon: Icons.arrow_upward_rounded,
+              current: kpis.totalIncome,
+              previous: previous?.totalIncome,
+              caption: caption,
             ),
             _KpiCard(
               title: 'Expenses',
               value: formatRupiah(kpis.totalExpenses),
               accentColor: AppColors.expense,
-              subtitle: 'Total expenses',
-              icon: Icons.account_balance_wallet_outlined,
+              subtitle: 'Total expenses $span',
+              icon: Icons.arrow_downward_rounded,
+              current: kpis.totalExpenses,
+              previous: previous?.totalExpenses,
+              caption: caption,
+              // Spending more than last month is not an improvement.
+              higherIsBetter: false,
             ),
             _KpiCard(
               title: 'Savings',
               value: formatRupiah(kpis.totalSavings),
               accentColor: AppColors.investment,
-              subtitle: 'Net savings',
+              subtitle: 'Total savings $span',
               icon: Icons.savings_outlined,
+              current: kpis.totalSavings,
+              previous: previous?.totalSavings,
+              caption: caption,
             ),
             _KpiCard(
               title: 'Investments',
               value: formatRupiah(kpis.totalInvestment),
               accentColor: AppColors.chartPalette[4],
-              subtitle: 'Current portfolio value',
+              subtitle: 'Recorded investment balance',
               icon: Icons.bar_chart_rounded,
-            ),
-            _KpiCard(
-              title: 'Net Worth',
-              value: formatRupiah(kpis.netWorth),
-              accentColor: theme.colorScheme.primary,
-              subtitle: 'Assets minus liabilities',
-              icon: Icons.eco_rounded,
+              current: kpis.totalInvestment,
+              previous: previous?.totalInvestment,
+              caption: caption,
             ),
           ];
 
-          if (constraints.maxWidth >= 760) {
-            return Row(
-              children: [
-                for (var i = 0; i < cards.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 10),
-                  Expanded(child: cards[i]),
+          if (constraints.maxWidth >= 860) {
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < cards.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 12),
+                    Expanded(child: cards[i]),
+                  ],
                 ],
-              ],
+              ),
             );
           }
 
           return SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < cards.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 10),
-                  SizedBox(width: 148, child: cards[i]),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < cards.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 12),
+                    SizedBox(width: 220, child: cards[i]),
+                  ],
                 ],
-              ],
+              ),
             ),
           );
         },
@@ -794,12 +927,24 @@ class _KpiCard extends StatelessWidget {
   final String subtitle;
   final IconData icon;
 
+  /// This period's figure and the one before it, for the change badge.
+  /// A null [previous] means there is nothing to compare with and the badge
+  /// is simply absent.
+  final int current;
+  final int? previous;
+  final String caption;
+  final bool higherIsBetter;
+
   const _KpiCard({
     required this.title,
     required this.value,
     required this.accentColor,
     required this.subtitle,
     required this.icon,
+    required this.current,
+    required this.previous,
+    required this.caption,
+    this.higherIsBetter = true,
   });
 
   @override
@@ -807,50 +952,53 @@ class _KpiCard extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+        padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(icon, size: 16, color: accentColor),
+                IconChip(
+                  icon: icon,
+                  background: accentColor.withValues(alpha: 0.12),
+                  foreground: accentColor,
+                  size: 34,
                 ),
-                const Spacer(),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 7),
+                    child: Text(
+                      title,
+                      style: theme.textTheme.labelMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                _DeltaBadge(
+                  current: current,
+                  previous: previous,
+                  caption: caption,
+                  higherIsBetter: higherIsBetter,
+                  align: CrossAxisAlignment.end,
+                ),
               ],
             ),
             const SizedBox(height: 10),
-            Text(
-              title,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(value, style: theme.textTheme.headlineSmall),
             ),
-            const SizedBox(height: 2),
-            Text(
-              value,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 3),
             Text(
               subtitle,
               style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.45),
-                fontSize: 10,
+                color: _mutedInk(context),
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -962,8 +1110,8 @@ class _TrendChartSectionState extends ConsumerState<_TrendChartSection> {
                         nothingYet('No trend data for this period'),
                       )
                     : plot(
-                        BarChart(
-                          _buildBarChartData(
+                        LineChart(
+                          _buildCashFlowChartData(
                             data,
                             widget.isYearly ? '' : widget.periodCode,
                           ),
@@ -1005,7 +1153,10 @@ class _TrendChartSectionState extends ConsumerState<_TrendChartSection> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const _SectionHeader(title: 'Trend'),
+                  const _SectionHeader(
+          title: 'Trend',
+          icon: Icons.show_chart_rounded,
+        ),
                   const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerLeft,
@@ -1016,7 +1167,12 @@ class _TrendChartSectionState extends ConsumerState<_TrendChartSection> {
             }
             return Row(
               children: [
-                const Expanded(child: _SectionHeader(title: 'Trend')),
+                const Expanded(
+              child: _SectionHeader(
+                title: 'Trend',
+                icon: Icons.show_chart_rounded,
+              ),
+            ),
                 toggle,
               ],
             );
@@ -1121,55 +1277,82 @@ class _TrendChartSectionState extends ConsumerState<_TrendChartSection> {
     );
   }
 
-  BarChartData _buildBarChartData(
+  /// Cash flow as filled areas rather than grouped bars.
+  ///
+  /// Twelve periods × three rods is thirty-six bars in a card that may be
+  /// half a window wide, which reads as a picket fence. Areas carry the same
+  /// three series and show the shape of a year at a glance, which is what
+  /// this card is for — the exact figures live one tap away in Transactions.
+  LineChartData _buildCashFlowChartData(
     List<TrendEntry> data,
     String selectedPeriod,
   ) {
     double maxY = 1;
     for (final d in data) {
-      final vals = [d.income, d.expense, (d.income - d.expense).abs()];
-      for (final v in vals) {
+      for (final v in [d.income, d.expense, (d.income - d.expense).abs()]) {
         final m = v / 1e6;
         if (m > maxY) maxY = m;
       }
     }
-    maxY = (maxY * 1.25).ceilToDouble();
+    maxY = (maxY * 1.2).ceilToDouble();
 
-    return BarChartData(
-      maxY: maxY,
-      barGroups: List.generate(data.length, (i) {
-        final d = data[i];
-        final isSelected = d.periodCode == selectedPeriod;
-        final opacity = isSelected ? 1.0 : 0.45;
-        final savings = d.income - d.expense;
-        return BarChartGroupData(
-          x: i,
-          barsSpace: 2,
-          barRods: [
-            BarChartRodData(
-              toY: d.income / 1e6,
-              color: AppColors.income.withOpacity(opacity),
-              width: 5,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(2)),
-            ),
-            BarChartRodData(
-              toY: d.expense / 1e6,
-              color: AppColors.expense.withOpacity(opacity),
-              width: 5,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(2)),
-            ),
-            BarChartRodData(
-              toY: savings > 0 ? savings / 1e6 : 0,
-              color: AppColors.investment.withOpacity(opacity),
-              width: 5,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(2)),
-            ),
+    final selectedIndex =
+        data.indexWhere((d) => d.periodCode == selectedPeriod);
+
+    LineChartBarData series(
+      double Function(TrendEntry) pick,
+      Color color, {
+      bool filled = true,
+    }) =>
+        LineChartBarData(
+          spots: [
+            for (var i = 0; i < data.length; i++)
+              FlSpot(i.toDouble(), pick(data[i])),
           ],
+          isCurved: true,
+          curveSmoothness: 0.22,
+          // Without this a curve through a spike dips below zero between
+          // points, drawing money that was never spent.
+          preventCurveOverShooting: true,
+          color: color,
+          barWidth: filled ? 2 : 1.6,
+          dashArray: filled ? null : const [4, 4],
+          dotData: FlDotData(
+            // One dot, on the period the rest of the page is showing.
+            show: selectedIndex >= 0,
+            checkToShowDot: (spot, _) => spot.x.toInt() == selectedIndex,
+            getDotPainter: (spot, _, __, ___) => FlDotCirclePainter(
+              radius: 3.5,
+              color: color,
+              strokeWidth: 2,
+              strokeColor: Colors.white,
+            ),
+          ),
+          belowBarData: BarAreaData(
+            show: filled,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                color.withValues(alpha: 0.22),
+                color.withValues(alpha: 0.0),
+              ],
+            ),
+          ),
         );
-      }),
+
+    return LineChartData(
+      minY: 0,
+      maxY: maxY,
+      lineBarsData: [
+        series((d) => d.income / 1e6, AppColors.income),
+        series((d) => d.expense / 1e6, AppColors.expense),
+        series(
+          (d) => math.max(0, d.income - d.expense) / 1e6,
+          AppColors.investment,
+          filled: false,
+        ),
+      ],
       titlesData: FlTitlesData(
         topTitles: const AxisTitles(
           sideTitles: SideTitles(showTitles: false),
@@ -1181,17 +1364,16 @@ class _TrendChartSectionState extends ConsumerState<_TrendChartSection> {
           sideTitles: SideTitles(
             showTitles: true,
             reservedSize: 22,
+            interval: 1,
             getTitlesWidget: (val, meta) {
               final idx = val.toInt();
-              if (idx < 0 || idx >= data.length) {
+              if (idx < 0 || idx >= data.length || idx != val) {
                 return const SizedBox.shrink();
               }
-              final code = data[idx].periodCode;
-              final month = code.split('-')[0];
               return Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  month,
+                  data[idx].periodCode.split('-')[0],
                   style: const TextStyle(fontSize: 9),
                 ),
               );
@@ -1201,21 +1383,28 @@ class _TrendChartSectionState extends ConsumerState<_TrendChartSection> {
         leftTitles: AxisTitles(
           sideTitles: SideTitles(
             showTitles: true,
-            reservedSize: 36,
-            interval: (maxY / 4).ceilToDouble().clamp(0.5, double.infinity),
-            getTitlesWidget: (val, meta) => Text(
-              '${val.toStringAsFixed(0)}jt',
-              style: const TextStyle(fontSize: 9),
+            reservedSize: 40,
+            getTitlesWidget: (val, meta) => Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Text(
+                'Rp ${val.toStringAsFixed(0)}M',
+                style: const TextStyle(fontSize: 9),
+              ),
             ),
           ),
         ),
       ),
-      gridData: const FlGridData(
+      gridData: FlGridData(
         show: true,
         drawVerticalLine: false,
+        getDrawingHorizontalLine: (_) => FlLine(
+          color: AppColors.lightBorder,
+          strokeWidth: 1,
+          dashArray: const [4, 4],
+        ),
       ),
       borderData: FlBorderData(show: false),
-      groupsSpace: 6,
+      lineTouchData: const LineTouchData(enabled: false),
     );
   }
 }
@@ -1329,109 +1518,88 @@ class _ExpenseCategorySection extends ConsumerWidget {
                 final grandTotal =
                     display.fold<int>(0, (s, e) => s + e.total);
 
-                final rows = display.asMap().entries.map((entry) {
-                      final cat = entry.value;
-                      final i = entry.key;
-                      final pct = grandTotal > 0
-                          ? (100 * cat.total / grandTotal)
-                          : 0.0;
-                      final color = AppColors
-                          .chartPalette[i % AppColors.chartPalette.length];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 28,
-                                  height: 28,
-                                  decoration: BoxDecoration(
-                                    color: color.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(7),
-                                  ),
-                                  child: Icon(
-                                    _categoryIcon(cat.categoryName),
-                                    size: 14,
-                                    color: color,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    cat.categoryName,
-                                    style: theme.textTheme.bodySmall,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  formatRupiah(cat.total),
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                SizedBox(
-                                  width: 32,
-                                  child: Text(
-                                    '${pct.toStringAsFixed(0)}%',
-                                    textAlign: TextAlign.end,
-                                    style: theme.textTheme.labelSmall
-                                        ?.copyWith(
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.5),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(3),
-                              child: LinearProgressIndicator(
-                                value: (pct / 100).clamp(0.0, 1.0),
-                                minHeight: 4,
-                                backgroundColor: theme
-                                    .colorScheme.surfaceContainerHighest,
-                                valueColor:
-                                    AlwaysStoppedAnimation<Color>(color),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }).toList();
+                Color colorAt(int i) =>
+                    AppColors.chartPalette[i % AppColors.chartPalette.length];
 
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize:
-                      fillHeight ? MainAxisSize.max : MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Total expenses',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurface
-                            .withValues(alpha: 0.5),
-                      ),
+                final legend = [
+                  for (var i = 0; i < display.length; i++)
+                    LegendRow(
+                      color: colorAt(i),
+                      label: display[i].categoryName,
+                      share: grandTotal > 0
+                          ? '${(100 * display[i].total / grandTotal).round()}%'
+                          : null,
+                      amount: formatRupiah(display[i].total),
                     ),
-                    Text(
-                      formatRupiah(grandTotal),
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 14),
-                    if (fillHeight)
-                      Expanded(
-                        child: ListView(
-                          key: const Key('dashboard-expense-category-list'),
-                          padding: EdgeInsets.zero,
-                          children: rows,
-                        ),
-                      )
-                    else
-                      ...rows,
+                ];
+
+                final donut = _CategoryDonut(
+                  slices: [
+                    for (var i = 0; i < display.length; i++)
+                      (display[i].total.toDouble(), colorAt(i)),
                   ],
+                  centreValue: formatRupiah(grandTotal),
+                  centreLabel: 'Total expenses',
+                );
+
+                return LayoutBuilder(
+                  builder: (context, c) {
+                    // Side by side where there is room; stacked where the
+                    // donut would be squeezed down to decoration.
+                    final narrow = c.maxWidth < 440;
+                    final legendColumn = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: legend,
+                    );
+
+                    if (narrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize:
+                            fillHeight ? MainAxisSize.max : MainAxisSize.min,
+                        children: [
+                          SizedBox(height: 170, child: donut),
+                          const SizedBox(height: 14),
+                          if (fillHeight)
+                            Expanded(
+                              child: ListView(
+                                key: const Key(
+                                    'dashboard-expense-category-list'),
+                                padding: EdgeInsets.zero,
+                                children: legend,
+                              ),
+                            )
+                          else
+                            legendColumn,
+                        ],
+                      );
+                    }
+
+                    return Row(
+                      // Stretch so the legend's scroll view is as tall as the
+                      // card and can actually scroll. Only where the height
+                      // is bounded: stretch under an unbounded height is a
+                      // layout error.
+                      crossAxisAlignment: fillHeight
+                          ? CrossAxisAlignment.stretch
+                          : CrossAxisAlignment.center,
+                      children: [
+                        Expanded(flex: 4, child: donut),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          flex: 5,
+                          child: fillHeight
+                              ? SingleChildScrollView(
+                                  key: const Key(
+                                      'dashboard-expense-category-list'),
+                                  child: legendColumn,
+                                )
+                              : legendColumn,
+                        ),
+                      ],
+                    );
+                  },
                 );
               },
             ),
@@ -1441,40 +1609,97 @@ class _ExpenseCategorySection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionHeader(title: 'Expenses by category'),
+        const _SectionHeader(
+          title: 'Expenses by category',
+          icon: Icons.donut_small_outlined,
+        ),
         const SizedBox(height: 12),
         if (fillHeight) Expanded(child: card) else card,
       ],
     );
   }
+}
 
-  IconData _categoryIcon(String name) {
-    final lower = name.toLowerCase();
-    if (lower.contains('food') || lower.contains('dining') || lower.contains('makan')) {
-      return Icons.restaurant_outlined;
-    }
-    if (lower.contains('transport') || lower.contains('travel') || lower.contains('commut')) {
-      return Icons.directions_bus_outlined;
-    }
-    if (lower.contains('shop') || lower.contains('belanj')) {
-      return Icons.shopping_bag_outlined;
-    }
-    if (lower.contains('hous') || lower.contains('rent') || lower.contains('sewa')) {
-      return Icons.home_outlined;
-    }
-    if (lower.contains('util') || lower.contains('listrik') || lower.contains('electric')) {
-      return Icons.bolt_outlined;
-    }
-    if (lower.contains('health') || lower.contains('medical') || lower.contains('sehat')) {
-      return Icons.favorite_outline;
-    }
-    if (lower.contains('entertain') || lower.contains('fun')) {
-      return Icons.movie_outlined;
-    }
-    if (lower.contains('edu') || lower.contains('school') || lower.contains('pendidik')) {
-      return Icons.school_outlined;
-    }
-    return Icons.category_outlined;
+/// A donut with a figure in the hole.
+///
+/// The hole carries the total, which is the one number a donut genuinely
+/// cannot show: a ring of proportions says how the money divided, never how
+/// much there was.
+class _CategoryDonut extends StatelessWidget {
+  /// Value and colour per slice, in the order they should be drawn.
+  final List<(double value, Color color)> slices;
+  final String centreValue;
+  final String centreLabel;
+
+  const _CategoryDonut({
+    required this.slices,
+    required this.centreValue,
+    required this.centreLabel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final total = slices.fold<double>(0, (sum, s) => sum + s.$1);
+    if (total <= 0) return const SizedBox.shrink();
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        final diameter = math.min(
+          c.hasBoundedHeight ? c.maxHeight : 200.0,
+          c.maxWidth,
+        );
+        final hole = diameter * 0.30;
+
+        return Center(
+          child: SizedBox(
+            width: diameter,
+            height: diameter,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                PieChart(
+                  PieChartData(
+                    sections: [
+                      for (final (value, color) in slices)
+                        PieChartSectionData(
+                          value: value,
+                          color: color,
+                          radius: diameter * 0.19,
+                          title: '',
+                        ),
+                    ],
+                    centerSpaceRadius: hole,
+                    sectionsSpace: 2,
+                  ),
+                ),
+                SizedBox(
+                  width: hole * 1.7,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          centreValue,
+                          style: theme.textTheme.titleMedium
+                              ?.copyWith(height: 1.1),
+                        ),
+                        Text(
+                          centreLabel,
+                          style: theme.textTheme.labelSmall
+                              ?.copyWith(color: _mutedInk(context)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -1561,7 +1786,12 @@ class _GoalProgressSection extends ConsumerWidget {
       children: [
         Row(
           children: [
-            const Expanded(child: _SectionHeader(title: 'Goal progress')),
+            const Expanded(
+              child: _SectionHeader(
+                title: 'Goal progress',
+                icon: Icons.flag_outlined,
+              ),
+            ),
             TextButton(
               onPressed: () {},
               style: TextButton.styleFrom(
@@ -1713,7 +1943,12 @@ class _RecentExpensesSection extends ConsumerWidget {
 
     final header = Row(
       children: [
-        const Expanded(child: _SectionHeader(title: 'Recent Expenses')),
+        const Expanded(
+          child: _SectionHeader(
+            title: 'Recent expenses',
+            icon: Icons.receipt_long_outlined,
+          ),
+        ),
         TextButton(
           onPressed: () => context.go('/transactions'),
           style: TextButton.styleFrom(
@@ -2071,7 +2306,10 @@ class _TopExpensesSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionHeader(title: 'Top 10 Expenses'),
+        const _SectionHeader(
+          title: 'Top 10 expenses',
+          icon: Icons.leaderboard_outlined,
+        ),
         const SizedBox(height: 12),
         if (fillHeight) Expanded(child: card) else card,
       ],
@@ -2098,7 +2336,12 @@ class _BudgetOverviewSection extends ConsumerWidget {
       children: [
         Row(
           children: [
-            const Expanded(child: _SectionHeader(title: 'Budget Overview')),
+            const Expanded(
+              child: _SectionHeader(
+                title: 'Budget overview',
+                icon: Icons.account_balance_wallet_outlined,
+              ),
+            ),
             TextButton(
               onPressed: () => context.go('/budget'),
               style: TextButton.styleFrom(
@@ -2635,7 +2878,10 @@ class _InvestmentSummarySection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionHeader(title: 'Investment portfolio'),
+        const _SectionHeader(
+          title: 'Investment portfolio',
+          icon: Icons.account_balance_outlined,
+        ),
         const SizedBox(height: 12),
         if (fillHeight) Expanded(child: content) else content,
       ],
@@ -2908,19 +3154,33 @@ class _ResizeGripsState extends State<_ResizeGrips> {
 
 // ── Shared ────────────────────────────────────────────────────────────────────
 
+/// The serif title above a dashboard card, with the reference's small round
+/// icon chip beside it and an optional action at the trailing edge.
 class _SectionHeader extends StatelessWidget {
   final String title;
+  final IconData? icon;
 
-  const _SectionHeader({required this.title});
+  const _SectionHeader({required this.title, this.icon});
 
   @override
-  Widget build(BuildContext context) => Text(
-        title,
-        style: Theme.of(context)
-            .textTheme
-            .titleMedium
-            ?.copyWith(fontWeight: FontWeight.w600),
-      );
+  Widget build(BuildContext context) {
+    final titleText = Text(
+      title,
+      style: Theme.of(context).textTheme.titleLarge,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+
+    if (icon == null) return titleText;
+
+    return Row(
+      children: [
+        IconChip(icon: icon!, size: 30),
+        const SizedBox(width: 10),
+        Expanded(child: titleText),
+      ],
+    );
+  }
 }
 
 class _TableHeader extends StatelessWidget {
@@ -2989,3 +3249,451 @@ class _HiddenEverything extends StatelessWidget {
     );
   }
 }
+
+// ── Getting started ───────────────────────────────────────────────────────────
+
+/// The five things that have to exist before the rest of the dashboard has
+/// anything to show.
+///
+/// Dismissing it hides the section in the layout, the same state the
+/// Customize screen writes — so it is not a special "dismissed" flag that
+/// nothing else knows about, and it can be turned back on from there.
+class _GettingStartedSection extends ConsumerWidget {
+  /// In a band the card is given a height and the checklist scrolls inside it.
+  /// In the one-column layout there is no height to fill, so the checklist
+  /// takes its natural size instead — an [Expanded] under an unbounded height
+  /// is a layout error, not a squeeze.
+  final bool fillHeight;
+
+  const _GettingStartedSection({this.fillHeight = false});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final stepsAsync = ref.watch(gettingStartedStepsProvider);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+        child: stepsAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Text('Error: $e'),
+          data: (done) {
+            const labels = [
+              ('Add income', '/transactions/new'),
+              ('Add expenses', '/transactions/new'),
+              ('Set a budget', '/budget'),
+              ('Create a goal', '/goals'),
+              ('Track an investment', '/investments'),
+            ];
+            final count = done.where((d) => d).length;
+
+            final checklist = Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ProgressRing(
+                  value: count / labels.length,
+                  color: theme.colorScheme.primary,
+                  size: 74,
+                  label: '$count/${labels.length}',
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < labels.length; i++)
+                          _GettingStartedStep(
+                            label: labels[i].$1,
+                            done: done[i],
+                            onTap: () => context.push(labels[i].$2),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: fillHeight ? MainAxisSize.max : MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    IconChip(
+                      icon: Icons.star_outline_rounded,
+                      background: AppColors.warningSoft,
+                      foreground: AppColors.warning,
+                      size: 32,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Getting started',
+                        style: theme.textTheme.titleLarge,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 18),
+                      tooltip: 'Hide this card',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => ref
+                          .read(dashboardLayoutProvider.notifier)
+                          .setVisible(DashboardWidgetId.gettingStarted, false),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (fillHeight) Expanded(child: checklist) else checklist,
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _GettingStartedStep extends StatelessWidget {
+  final String label;
+  final bool done;
+  final VoidCallback onTap;
+
+  const _GettingStartedStep({
+    required this.label,
+    required this.done,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: done ? null : onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: [
+            Icon(
+              done
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+              size: 18,
+              color: done
+                  ? AppColors.income
+                  : theme.colorScheme.onSurface.withValues(alpha: 0.3),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: done ? _mutedInk(context) : null,
+                  decoration: done ? TextDecoration.lineThrough : null,
+                  decorationColor: _mutedInk(context),
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Net worth hero ────────────────────────────────────────────────────────────
+
+/// The page's opening statement: one number, how it moved, and the shape of
+/// how it got there.
+///
+/// Net worth was a tile in the KPI strip, where it read as one figure among
+/// five. It is not one among five — it is the only figure on this page that
+/// answers "am I further along than I was", which is why the reference gives
+/// it the whole width and a line of its own history.
+class _NetWorthHero extends ConsumerWidget {
+  final String periodCode;
+  final bool isYearly;
+  final int selectedYear;
+
+  const _NetWorthHero({
+    required this.periodCode,
+    required this.isYearly,
+    required this.selectedYear,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final light = theme.brightness == Brightness.light;
+
+    final kpisAsync = isYearly
+        ? ref.watch(dashboardKpisForYearProvider(selectedYear))
+        : ref.watch(dashboardKpisProvider(periodCode));
+
+    final trendAsync = ref.watch(netWorthTrendProvider(
+      isYearly ? selectedYear : financialYearFromCode(periodCode),
+    ));
+
+    final previous = ref.watch(previousPeriodKpisProvider(
+      periodCode: periodCode,
+      isYearly: isYearly,
+      selectedYear: selectedYear,
+    ));
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: light
+              ? const [Color(0xFFFCE4EE), Color(0xFFFBF2EC)]
+              : const [Color(0xFF321D2B), Color(0xFF271A23)],
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final figure = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Net worth', style: theme.textTheme.titleMedium),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: 'Your cash balance plus everything invested, '
+                        'as at the end of this period.',
+                    child: Icon(
+                      Icons.info_outline,
+                      size: 15,
+                      color: theme.colorScheme.onSurface.withValues(alpha: .45),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              kpisAsync.when(
+                loading: () => const SizedBox(
+                  height: 48,
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+                error: (e, _) => Text('—', style: theme.textTheme.displaySmall),
+                data: (k) => FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    formatRupiah(k.netWorth),
+                    style: theme.textTheme.displaySmall,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Everything you own minus everything you owe.',
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(color: _mutedInk(context)),
+              ),
+            ],
+          );
+
+          final delta = _DeltaBadge(
+            current: kpisAsync.value?.netWorth,
+            previous: previous.value?.netWorth,
+            caption: isYearly ? 'vs last year' : 'vs last period',
+          );
+
+          final chart = trendAsync.when(
+            loading: () => const SizedBox.shrink(),
+            error: (_, __) => const SizedBox.shrink(),
+            data: (entries) => _NetWorthSparkline(entries: entries),
+          );
+
+          // Narrow: the figure alone. The sparkline is the first thing to go —
+          // at phone width it is four pixels of slope and says nothing.
+          if (c.maxWidth < 560) return figure;
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(flex: 4, child: figure),
+              const SizedBox(width: 20),
+              delta,
+              const SizedBox(width: 20),
+              if (c.maxWidth >= 900)
+                Expanded(
+                  flex: 4,
+                  child: SizedBox(height: 86, child: chart),
+                ),
+              if (c.maxWidth >= 1180) ...[
+                const SizedBox(width: 24),
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 140),
+                  padding: const EdgeInsets.only(left: 22),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: theme.colorScheme.outline),
+                    ),
+                  ),
+                  child: const PullQuote('Small steps, greater tomorrows.'),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The filled line behind the net worth figure.
+///
+/// Deliberately bare: no axes, no grid, no labels. The exact numbers are a
+/// click away on the Trend card, and what this is for is the shape.
+class _NetWorthSparkline extends StatelessWidget {
+  final List<NetWorthEntry> entries;
+
+  const _NetWorthSparkline({required this.entries});
+
+  @override
+  Widget build(BuildContext context) {
+    // One point is not a line. Below two there is nothing to draw.
+    if (entries.length < 2) return const SizedBox.shrink();
+
+    final values = [for (final e in entries) e.netWorth.toDouble()];
+    final min = values.reduce(math.min);
+    final max = values.reduce(math.max);
+    // A flat line would otherwise be drawn at the very bottom of the box.
+    final pad = (max - min).abs() < 1 ? math.max(max.abs() * 0.1, 1) : 0.0;
+
+    return LineChart(
+      LineChartData(
+        minY: min - pad,
+        maxY: max + pad,
+        gridData: const FlGridData(show: false),
+        titlesData: const FlTitlesData(show: false),
+        borderData: FlBorderData(show: false),
+        lineTouchData: const LineTouchData(enabled: false),
+        lineBarsData: [
+          LineChartBarData(
+            spots: [
+              for (var i = 0; i < values.length; i++)
+                FlSpot(i.toDouble(), values[i]),
+            ],
+            isCurved: true,
+            curveSmoothness: 0.25,
+            preventCurveOverShooting: true,
+            color: AppColors.income,
+            barWidth: 2,
+            dotData: const FlDotData(show: false),
+            belowBarData: BarAreaData(
+              show: true,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  AppColors.income.withValues(alpha: 0.26),
+                  AppColors.income.withValues(alpha: 0.0),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "↑ +4,2%" over "vs last period".
+///
+/// Renders nothing at all when there is no previous figure to compare with —
+/// a first period has no trend, and "+0%" would be a claim rather than an
+/// absence.
+class _DeltaBadge extends StatelessWidget {
+  final int? current;
+  final int? previous;
+  final String caption;
+
+  /// Where the pill and its caption sit relative to each other — centred
+  /// under the hero's figure, right-aligned in a KPI tile's corner.
+  final CrossAxisAlignment align;
+
+  /// Expenses going up is not good news. Flips which direction is green.
+  final bool higherIsBetter;
+
+  const _DeltaBadge({
+    required this.current,
+    required this.previous,
+    required this.caption,
+    this.align = CrossAxisAlignment.center,
+    this.higherIsBetter = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = current;
+    final p = previous;
+    // No baseline, or a baseline of zero: a percentage against nothing is
+    // infinite, which is true and useless.
+    if (c == null || p == null || p == 0) return const SizedBox.shrink();
+
+    final change = (c - p) / p.abs() * 100;
+    final rose = change >= 0;
+    final good = rose == higherIsBetter;
+    final color = change.abs() < 0.05
+        ? _mutedInk(context)
+        : good
+            ? AppColors.income
+            : AppColors.expense;
+
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            rose ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+            size: 13,
+            color: color,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '${rose ? '+' : '−'}${change.abs().toStringAsFixed(1).replaceAll('.', ',')}%',
+            style: theme.textTheme.labelMedium
+                ?.copyWith(color: color, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    );
+
+    final captionText = Text(
+      caption,
+      style: theme.textTheme.labelSmall?.copyWith(color: _mutedInk(context)),
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: align,
+      children: [pill, const SizedBox(height: 5), captionText],
+    );
+  }
+}
+
+Color _mutedInk(BuildContext context) =>
+    Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
