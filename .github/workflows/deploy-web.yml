@@ -5,10 +5,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Least privilege at the top: the workflow as a whole may only read the code.
+# The two write scopes live on the one job that needs them, so a compromised
+# step in the build job cannot publish to Pages or mint an OIDC token.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # One deploy at a time; a newer push supersedes one still queued.
 concurrency:
@@ -18,6 +19,11 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Read-only: configure-pages reads the site's settings, and the artifact
+    # upload uses the runner's own token rather than a GITHUB_TOKEN scope.
+    permissions:
+      contents: read
+      pages: read
     steps:
       # Pinned to commit SHAs, not tags. A tag is a movable pointer: whoever
       # owns the action's repo — or whoever takes that account over — can
@@ -36,7 +42,11 @@ jobs:
           channel: stable
           cache: true
 
-      - run: flutter pub get
+      # --enforce-lockfile, so CI installs exactly what pubspec.lock pins and
+      # fails if resolution would change it. Plain `pub get` will happily
+      # resolve to something newer, which is the whole point of having the
+      # lockfile under version control.
+      - run: flutter pub get --enforce-lockfile
 
       # Built here rather than trusted from the repo, so the worker can never
       # drift out of step with the drift version in pubspec.lock.
@@ -63,6 +73,11 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # The only job that publishes. It checks nothing out, so it gets no
+    # access to the repository contents at all.
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
