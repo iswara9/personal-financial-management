@@ -1,7 +1,59 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Release signing credentials, kept out of the repository.
+//
+// android/key.properties and the keystore it points at are both in
+// .gitignore, and this repository is public — a committed keystore is a
+// published private key, and the only remedy is a new key and a new app
+// identity, because Android will not accept an update signed by anything
+// else.
+//
+// Create them once with:
+//
+//   keytool -genkey -v -keystore ~/finlife-release.jks \
+//       -keyalg RSA -keysize 2048 -validity 10000 -alias finlife
+//
+// then write android/key.properties:
+//
+//   storeFile=/Users/<you>/finlife-release.jks
+//   storePassword=<what you typed>
+//   keyPassword=<what you typed>
+//   keyAlias=finlife
+//
+// Back the .jks file up somewhere you will still have in ten years. Lose it
+// and you cannot ship an update to an install signed with it, ever.
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+val hasReleaseKeystore = keystorePropertiesFile.exists()
+
+// Without a keystore the release build is left unsigned, and Gradle calls an
+// unsigned APK a success — `flutter build apk --release` prints a tick and
+// hands you a file that cannot be installed. Fail at the front of the build
+// instead, where the message can say what is missing.
+gradle.taskGraph.whenReady {
+    val releaseTask = allTasks.any { task ->
+        task.name.endsWith("Release") &&
+            listOf("assemble", "bundle", "package", "sign")
+                .any { task.name.startsWith(it) }
+    }
+    if (!hasReleaseKeystore && releaseTask) {
+        throw GradleException(
+            "No release signing key. Create a keystore and write " +
+                "android/key.properties — the comment at the top of " +
+                "android/app/build.gradle.kts has the keytool command. " +
+                "Debug builds (flutter build apk --debug) need none.",
+        )
+    }
 }
 
 android {
@@ -29,11 +81,30 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Deliberately left unsigned when there is no keystore, rather
+            // than falling back to the debug key. The debug key is the same
+            // well-known key on every machine — password "android", alias
+            // "androiddebugkey" — so a release build signed with it is one
+            // anybody can produce and hand to this phone as an update. A
+            // build that fails is better than one that looks signed.
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
         }
     }
 }
