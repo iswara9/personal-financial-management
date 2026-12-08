@@ -93,6 +93,20 @@ android {
     }
 
     buildTypes {
+        // No isMinifyEnabled here on purpose, and Sonar's "make sure that
+        // obfuscation is enabled in the release build configuration" hotspot
+        // is a false positive because of it: the analyser reads this file and
+        // sees no flag, but the Flutter Gradle plugin sets one. See
+        // FlutterPlugin.kt, which for the release build type sets
+        // isMinifyEnabled and isShrinkResources and adds both
+        // proguard-android-optimize.txt and Flutter's own rules, gated on a
+        // property that defaults to true.
+        //
+        // Measured on a real `flutter build apk --release`: R8 renamed 701 of
+        // 765 classes and dropped 13,869 entries, per
+        // build/app/outputs/mapping/release/. Writing the flag here by hand
+        // would be redundant, and would also override `-Pshrink=false`, the
+        // documented way to turn shrinking off.
         release {
             // Deliberately left unsigned when there is no keystore, rather
             // than falling back to the debug key. The debug key is the same

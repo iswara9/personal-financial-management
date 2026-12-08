@@ -36,7 +36,11 @@ jobs:
           channel: stable
           cache: true
 
-      - run: flutter pub get
+      # --enforce-lockfile, so CI installs exactly what pubspec.lock pins and
+      # fails if resolution would change it. Plain `pub get` will happily
+      # resolve to something newer, which is the whole point of having the
+      # lockfile under version control.
+      - run: flutter pub get --enforce-lockfile
 
       # Built here rather than trusted from the repo, so the worker can never
       # drift out of step with the drift version in pubspec.lock.
