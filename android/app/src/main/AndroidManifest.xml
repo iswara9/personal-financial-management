@@ -1,7 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- Declared here, not only in the debug manifest Flutter ships.
+         src/debug and src/profile each grant INTERNET so the tool can attach
+         for hot reload, which means a debug build has network and a release
+         build does not. Receipt scanning posts to api.anthropic.com, so
+         without this line that feature works everywhere except in the build
+         the user actually installs. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="finlife"
+        android:usesCleartextTraffic="false"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
