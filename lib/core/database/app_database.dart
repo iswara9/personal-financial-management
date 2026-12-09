@@ -682,6 +682,12 @@ class AppDatabase extends _$AppDatabase {
   Future<void> resetFinancialRecords() async {
     await transaction(() async {
       for (final stmt in [
+        // Withdrawals go first. The AFTER DELETE trigger on
+        // investment_records re-checks the instrument balance after every
+        // single row, so removing a contribution while the withdrawals it
+        // funded are still there drives the balance negative and aborts the
+        // whole reset. With the withdrawals gone, nothing left can overdraw.
+        "DELETE FROM investment_records WHERE record_type = 'WITHDRAWAL'",
         'DELETE FROM investment_records',
         'DELETE FROM bucket_list_items',
         'UPDATE transactions SET bucket_list_id = NULL',
