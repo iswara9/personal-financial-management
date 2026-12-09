@@ -39,6 +39,12 @@ class _InvestmentFormState extends ConsumerState<InvestmentForm> {
   DateTime _recordDate = DateTime.now();
   final _amountCtrl = TextEditingController();
   String? _selectedGoalId;
+
+  /// The name of the record's own goal, kept so a goal that has since been
+  /// completed can still be shown and preserved. The dropdown is fed by
+  /// activeGoalsProvider, which lists only IN_PROGRESS goals — without this
+  /// the link would either crash the form or be silently erased on save.
+  String? _loadedGoalName;
   final _recordNotesCtrl = TextEditingController();
 
   // ── Instrument form state ──
@@ -77,7 +83,12 @@ class _InvestmentFormState extends ConsumerState<InvestmentForm> {
       final db = ref.read(databaseProvider);
       final record = await db.investmentDao.getRecordById(widget.editId!);
       if (record == null || !mounted) return;
+      final goal = record.goalId == null
+          ? null
+          : await db.goalDao.getGoalById(record.goalId!);
+      if (!mounted) return;
       setState(() {
+        _loadedGoalName = goal?.goalName;
         _recordType = record.recordType;
         _selectedInstrumentId = record.investmentId;
         _recordDate = DateTime.parse(record.investmentDate);
@@ -163,6 +174,18 @@ class _InvestmentFormState extends ConsumerState<InvestmentForm> {
     );
   }
 
+  /// The value the goal dropdown may safely show.
+  ///
+  /// Null when the selected goal is neither active nor the one this record was
+  /// loaded with — a stale id with no matching item would trip
+  /// DropdownButton's assertion and take the form down.
+  String? _goalDropdownValue(List<GoalItem> goals) {
+    if (_selectedGoalId == null) return null;
+    if (goals.any((g) => g.goalId == _selectedGoalId)) return _selectedGoalId;
+    if (_loadedGoalName != null) return _selectedGoalId;
+    return null;
+  }
+
   Widget _buildRecordForm(
     AsyncValue<List<InvestmentItem>> instrumentsAsync,
     AsyncValue<List<GoalItem>> goalsAsync,
@@ -234,7 +257,15 @@ class _InvestmentFormState extends ConsumerState<InvestmentForm> {
                   contentPadding:
                       EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                 ),
-                value: _selectedInstrumentId,
+                // A DropdownButton asserts if its value is not among its
+                // items, taking the whole form down. That happens whenever the
+                // cached instrument list is older than the record being
+                // edited — after a bulk import, for instance. Showing nothing
+                // selected is recoverable; a crash is not.
+                value: instruments
+                        .any((i) => i.investmentId == _selectedInstrumentId)
+                    ? _selectedInstrumentId
+                    : null,
                 hint: const Text('Select instrument'),
                 items: instruments
                     .map((inv) => DropdownMenuItem(
@@ -339,7 +370,7 @@ class _InvestmentFormState extends ConsumerState<InvestmentForm> {
               contentPadding:
                   EdgeInsets.symmetric(horizontal: 12, vertical: 14),
             ),
-            value: _selectedGoalId,
+            value: _goalDropdownValue(goals),
             hint: const Text('No goal (unallocated)'),
             items: [
               const DropdownMenuItem(value: null, child: Text('None')),
@@ -347,6 +378,16 @@ class _InvestmentFormState extends ConsumerState<InvestmentForm> {
                     value: g.goalId,
                     child: Text(g.goalName),
                   )),
+              // The record's own goal, when it is no longer in progress. It
+              // belongs in the list: dropping it would crash the form, and
+              // quietly replacing it with "None" would erase the link the
+              // moment the user pressed Save.
+              if (_selectedGoalId != null &&
+                  !goals.any((g) => g.goalId == _selectedGoalId))
+                DropdownMenuItem(
+                  value: _selectedGoalId,
+                  child: Text('${_loadedGoalName ?? 'Goal'} (completed)'),
+                ),
             ],
             onChanged: (v) => setState(() => _selectedGoalId = v),
           ),
