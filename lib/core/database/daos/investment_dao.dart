@@ -94,6 +94,25 @@ class InvestmentDao extends DatabaseAccessor<AppDatabase> {
     return row?.read<int>('invested_amount') ?? 0;
   }
 
+  /// Current invested amount per instrument, keyed by lower-cased name.
+  ///
+  /// The withdrawal guard (trg_ir_ai) checks the instrument's *running* total
+  /// after every insert, and v_instrument_balance sums every record with no
+  /// date filter. So a bulk import has to know what each instrument already
+  /// holds before it can tell a withdrawal that is genuinely too large from
+  /// one that is merely being written out of order.
+  Future<Map<String, int>> getInstrumentBalancesByName() async {
+    final rows = await db.customSelect('''
+      SELECT LOWER(i.investment_name) AS name, b.invested_amount
+      FROM investments i
+      JOIN v_instrument_balance b ON b.investment_id = i.investment_id
+    ''').get();
+    return {
+      for (final r in rows)
+        r.read<String>('name'): r.read<int>('invested_amount'),
+    };
+  }
+
   /// Lower-cased names of every instrument that already carries an
   /// OPENING_BALANCE record.
   ///

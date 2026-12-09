@@ -384,6 +384,97 @@ void main() {
     expect(find.textContaining('Only one OPENING_CASH row'), findsOneWidget);
   });
 
+  testWidgets('a withdrawal before its opening balance in the file still works',
+      (tester) async {
+    // trg_ir_ai checks the instrument's running balance after every insert,
+    // and v_instrument_balance ignores dates — so writing rows in sheet order
+    // aborted the import whenever the opening balances sat at the bottom of
+    // the file, which is where people naturally put them.
+    await _import(
+      tester,
+      _file(transactions: [
+        _tx(
+          date: '2026-01-28',
+          type: 'INVESTMENT_WITHDRAWAL',
+          amount: '120000000',
+          instrument: 'Reksa Dana XYZ',
+        ),
+        _tx(
+          date: '2026-01-01',
+          type: 'OPENING_BALANCE',
+          amount: '200000000',
+          instrument: 'Reksa Dana XYZ',
+          instrumentType: 'Mutual Fund',
+        ),
+      ]),
+    );
+
+    expect(await _count('investment_records'), 2);
+    expect(await db.investmentDao.getTotalInvestedAmountAsOf('2026-12-31'),
+        80000000);
+  });
+
+  testWidgets('a withdrawal dated before its own contribution still works',
+      (tester) async {
+    await _import(
+      tester,
+      _file(transactions: [
+        _tx(date: '2026-03-01', type: 'INVESTMENT_WITHDRAWAL', amount: '400000',
+            instrument: 'Reksa Dana XYZ'),
+        _tx(date: '2026-02-01', type: 'INVESTMENT_CONTRIBUTION', amount: '1000000',
+            instrument: 'Reksa Dana XYZ', instrumentType: 'Mutual Fund'),
+      ]),
+    );
+
+    expect(await db.investmentDao.getTotalInvestedAmountAsOf('2026-12-31'),
+        600000);
+  });
+
+  testWidgets('a genuine overdraft is caught in the preview, not at write time',
+      (tester) async {
+    await _pick(
+      tester,
+      _file(transactions: [
+        _tx(date: '2026-01-01', type: 'OPENING_BALANCE', amount: '1000000',
+            instrument: 'Reksa Dana XYZ', instrumentType: 'Mutual Fund'),
+        _tx(date: '2026-02-01', type: 'INVESTMENT_WITHDRAWAL', amount: '5000000',
+            instrument: 'Reksa Dana XYZ'),
+      ]),
+    );
+
+    // Named, with the row, before anything is written — rather than a raw
+    // SqliteException after the user has pressed Import.
+    expect(
+      find.textContaining('is more than the'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Reksa Dana XYZ'), findsWidgets);
+  });
+
+  testWidgets('a withdrawal against a holding already in the database works',
+      (tester) async {
+    // The balance check has to start from what the instrument already holds,
+    // not from zero.
+    await _import(
+      tester,
+      _file(transactions: [
+        _tx(date: '2026-01-01', type: 'OPENING_BALANCE', amount: '5000000',
+            instrument: 'Reksa Dana XYZ', instrumentType: 'Mutual Fund'),
+      ]),
+    );
+
+    await _import(
+      tester,
+      _file(transactions: [
+        _tx(date: '2026-02-01', type: 'INVESTMENT_WITHDRAWAL', amount: '2000000',
+            instrument: 'Reksa Dana XYZ'),
+      ]),
+    );
+
+    expect(await db.investmentDao.getTotalInvestedAmountAsOf('2026-12-31'),
+        3000000);
+  });
+
   testWidgets('bad rows are skipped and good ones still land', (tester) async {
     await _import(
       tester,

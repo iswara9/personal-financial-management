@@ -299,6 +299,66 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
 
   // ── Transaction parsing ───────────────────────────────────────────────────
 
+  /// The order investment rows must be written in.
+  ///
+  /// trg_ir_ai checks an instrument's running balance after every insert, and
+  /// v_instrument_balance sums every record regardless of date — so a
+  /// withdrawal written before the holding that funds it aborts the import
+  /// even when the finished state would be perfectly valid. Rows arrive in
+  /// whatever order the spreadsheet happens to hold them, commonly with the
+  /// opening balances last.
+  ///
+  /// Opening balances come first whatever their date, since they describe what
+  /// was held before tracking began. The rest go in date order, and a
+  /// contribution precedes a withdrawal on the same day.
+  static int _writeOrder(_TxRow a, _TxRow b) {
+    int rank(_TxRow r) => switch (r.type) {
+          kOpeningBalance => 0,
+          'INVESTMENT_WITHDRAWAL' => 2,
+          _ => 1,
+        };
+    if (rank(a) == 0 || rank(b) == 0) {
+      final byRank = rank(a).compareTo(rank(b));
+      if (byRank != 0) return byRank;
+    }
+    final byDate = (a.rawDate ?? '').compareTo(b.rawDate ?? '');
+    if (byDate != 0) return byDate;
+    return rank(a).compareTo(rank(b));
+  }
+
+  /// Flags withdrawals that would overdraw their instrument.
+  ///
+  /// Checked here so it lands in the preview with the row number on it, rather
+  /// than aborting the whole import with a raw SQLite message after the user
+  /// has already pressed Import.
+  Future<void> _flagOverdrawnWithdrawals(List<_TxRow> rows, dynamic db) async {
+    final balances = await db.investmentDao.getInstrumentBalancesByName()
+        as Map<String, int>;
+    final running = <String, int>{...balances};
+
+    final investmentRows = rows
+        .where((r) => r.isValid && r.writesInvestmentRecord && r.instrumentName != null)
+        .toList()
+      ..sort(_writeOrder);
+
+    for (final row in investmentRows) {
+      final key = row.instrumentName!.toLowerCase();
+      final before = running[key] ?? 0;
+      if (row.type == 'INVESTMENT_WITHDRAWAL') {
+        if (row.amount! > before) {
+          row._error =
+              'Withdrawal of ${formatRupiah(row.amount!)} is more than the '
+              '${formatRupiah(before)} held in "${row.instrumentName}" '
+              'by ${row.rawDate}';
+          continue;
+        }
+        running[key] = before - row.amount!;
+      } else {
+        running[key] = before + row.amount!;
+      }
+    }
+  }
+
   /// [pendingGoalNames] are goals the Goals sheet of the same file is about to
   /// create — lower-cased. A row may link to one of those, so it is resolved
   /// at import time rather than here.
@@ -487,6 +547,8 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       row.periodCode =
           financialPeriodCode(DateTime.parse(row.rawDate!), cutoffDay);
     }
+
+    await _flagOverdrawnWithdrawals(rows, db);
     return rows;
   }
 
@@ -706,7 +768,8 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
         ref.invalidate(appSettingsProvider);
       }
     }
-    final valid = all.where((r) => r.type != kOpeningCash).toList();
+    final valid = all.where((r) => r.type != kOpeningCash).toList()
+      ..sort(_writeOrder);
     if (valid.isEmpty) return;
 
     // Goals created by the Goals sheet moments ago now have ids. Rows that
