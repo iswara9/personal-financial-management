@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:finlife/core/database/app_database.dart';
 import 'package:finlife/features/settings/import_screen.dart';
+import 'package:finlife/features/settings/import_sheets.dart';
 import 'package:finlife/providers/database_provider.dart';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -50,12 +51,6 @@ Future<void> _addTx(AppDatabase db, String id, String date) =>
       'period_code, created_at, updated_at) VALUES(?,?,?,?,?,?,?)',
       [id, date, 'EXPENSE', 10000, 'Jan-26', 'now', 'now'],
     );
-
-/// Switches the import screen to the Opening Balances template.
-Future<void> _selectOpeningTab(WidgetTester tester) async {
-  await tester.tap(find.text('Opening'));
-  await tester.pumpAndSettle();
-}
 
 void main() {
   late AppDatabase db;
@@ -167,61 +162,44 @@ void main() {
   // ── The screen ────────────────────────────────────────────────────────────
 
   group('import screen', () {
-    testWidgets('offers Opening Balances alongside the other templates',
+    testWidgets('offers one template, not a choice of four', (tester) async {
+      await tester.pumpWidget(_buildTestApp(const ImportDataScreen(), db));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Download Import Template'), findsOneWidget);
+      // The per-type segmented button is gone: the type column carries the
+      // distinction instead.
+      expect(find.byType(SegmentedButton<dynamic>), findsNothing);
+    });
+
+    testWidgets('the field guide lists every type and what it does',
         (tester) async {
       await tester.pumpWidget(_buildTestApp(const ImportDataScreen(), db));
       await tester.pumpAndSettle();
 
-      expect(find.text('Opening'), findsOneWidget);
-      expect(find.text('Transactions'), findsOneWidget);
-      expect(find.text('Investments'), findsOneWidget);
-      expect(find.text('Goals'), findsOneWidget);
+      for (final t in kImportTypes) {
+        expect(find.text(t.value), findsOneWidget,
+            reason: '${t.value} missing from the field guide');
+      }
     });
 
-    testWidgets('selecting it names both sheets and warns about double-counting',
+    testWidgets('names both sheets and warns about double-counting',
         (tester) async {
       await tester.pumpWidget(_buildTestApp(const ImportDataScreen(), db));
       await tester.pumpAndSettle();
-      await _selectOpeningTab(tester);
 
-      expect(find.text('Download Opening Balances Template'), findsOneWidget);
-      expect(find.text('Sheet "Opening Cash" — one row only'), findsOneWidget);
+      expect(find.text('Sheet "Transactions"'), findsOneWidget);
+      expect(find.text('Sheet "Goals"'), findsOneWidget);
+      // The guard that matters most is the one read before the sheet is
+      // filled, not the one that fires afterwards.
       expect(
-        find.text('Sheet "Opening Investments" — one row per holding'),
-        findsOneWidget,
-      );
-      // The guard that matters most is the one the user reads before filling
-      // the sheet, not the one that fires afterwards.
-      expect(
-        find.textContaining('Do not list the same money in both sheets'),
+        find.textContaining('same money as both OPENING_CASH'),
         findsOneWidget,
       );
       expect(
-        find.textContaining('a second import duplicates'),
+        find.textContaining('already has an opening balance is skipped'),
         findsOneWidget,
       );
-    });
-
-    testWidgets('switching templates swaps the field guide', (tester) async {
-      await tester.pumpWidget(_buildTestApp(const ImportDataScreen(), db));
-      await tester.pumpAndSettle();
-      await _selectOpeningTab(tester);
-      expect(find.text('Sheet "Opening Cash" — one row only'), findsOneWidget);
-
-      await tester.tap(find.text('Goals'));
-      await tester.pumpAndSettle();
-      expect(find.text('Sheet "Opening Cash" — one row only'), findsNothing);
-      expect(find.text('Download Goals Template'), findsOneWidget);
-    });
-
-    testWidgets('the Investments guide now admits OPENING_BALANCE exists',
-        (tester) async {
-      await tester.pumpWidget(_buildTestApp(const ImportDataScreen(), db));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Investments'));
-      await tester.pumpAndSettle();
-
-      expect(find.textContaining('OPENING_BALANCE'), findsWidgets);
     });
   });
 }
