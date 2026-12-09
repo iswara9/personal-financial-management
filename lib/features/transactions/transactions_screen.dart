@@ -9,6 +9,7 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../features/budget/budget_providers.dart';
 import '../../features/dashboard/dashboard_providers.dart';
+import 'flow_breakdown_sheet.dart';
 import 'transaction_providers.dart';
 import '../../providers/database_provider.dart';
 import 'batch_entry_screen.dart';
@@ -127,6 +128,8 @@ class _TransactionsScaffold extends ConsumerWidget {
               expense: kpis.expense,
               savings: kpis.savings,
               periodCode: periodCode,
+              isYearly: isYearly,
+              selectedYear: selectedYear,
             ),
           ),
           // Period / Year selector
@@ -213,16 +216,33 @@ class _KpiRow extends StatelessWidget {
   final int expense;
   final int savings;
   final String periodCode;
+  final bool isYearly;
+  final int selectedYear;
 
   const _KpiRow({
     required this.income,
     required this.expense,
     required this.savings,
     required this.periodCode,
+    required this.isYearly,
+    required this.selectedYear,
   });
 
   @override
   Widget build(BuildContext context) {
+    final periodLabel = isYearly ? 'Full Year $selectedYear' : periodCode;
+    void openBreakdown(FlowDirection direction) => showFlowBreakdown(
+          context,
+          direction: direction,
+          periodCode: periodCode,
+          isYearly: isYearly,
+          selectedYear: selectedYear,
+          periodLabel: periodLabel,
+        );
+
+    // No "tap for more" caption on the two tappable tiles: a third line of
+    // text under each pushes the row ~5px taller, and the list card below it
+    // is already laid out to the pixel. The chevron carries the affordance.
     final tiles = [
       StatTile(
         icon: Icons.arrow_downward_rounded,
@@ -230,6 +250,7 @@ class _KpiRow extends StatelessWidget {
         iconForeground: AppColors.income,
         label: 'Total income',
         value: formatRupiah(income),
+        onTap: () => openBreakdown(FlowDirection.moneyIn),
       ),
       StatTile(
         icon: Icons.arrow_upward_rounded,
@@ -237,6 +258,7 @@ class _KpiRow extends StatelessWidget {
         iconForeground: AppColors.expense,
         label: 'Total expenses',
         value: formatRupiah(expense),
+        onTap: () => openBreakdown(FlowDirection.moneyOut),
       ),
       StatTile(
         icon: Icons.savings_outlined,

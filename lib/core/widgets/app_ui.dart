@@ -429,6 +429,10 @@ class StatTile extends StatelessWidget {
   /// Renders without the surrounding card, for use inside a [HeroBanner].
   final bool bare;
 
+  /// Makes the whole card tappable — for a figure that can be broken down
+  /// further. A chevron appears beside the label so it reads as openable.
+  final VoidCallback? onTap;
+
   const StatTile({
     super.key,
     required this.icon,
@@ -440,6 +444,7 @@ class StatTile extends StatelessWidget {
     this.iconBackground,
     this.iconForeground,
     this.bare = false,
+    this.onTap,
   });
 
   @override
@@ -510,15 +515,33 @@ class StatTile extends StatelessWidget {
             ],
           ),
         ),
+        // Trailing rather than beside the label: this Row is already as tall
+        // as the icon chip, so a chevron here adds no height. Next to the
+        // label it made every tappable tile a few pixels taller than the
+        // rest.
+        if (onTap != null) ...[
+          const SizedBox(width: 8),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: theme.textTheme.bodySmall?.color,
+          ),
+        ],
       ],
     );
 
     if (bare) return body;
-    return Card(
+    final card = Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
         child: body,
       ),
+    );
+    if (onTap == null) return card;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: card,
     );
   }
 }
