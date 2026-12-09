@@ -382,11 +382,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 quote: 'A calmer tomorrow starts today.',
               ),
               const SizedBox(height: kGutter),
+              // Data sits in the left column rather than full-width below the
+              // two of them. The right column is the taller of the pair, so
+              // leaving Data outside stranded a column-height hole beside it.
               _TwoColumn(
                 left: [
                   _periodCard(settings),
                   _appearanceCard(settings),
                   _receiptCard(),
+                  _dataCard(),
                 ],
                 right: [
                   _cashCard(settings),
@@ -395,8 +399,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   _adviceCard(),
                 ],
               ),
-              const SizedBox(height: kGutter),
-              _dataCard(),
               const SizedBox(height: kGutter),
               _aboutCard(),
             ],

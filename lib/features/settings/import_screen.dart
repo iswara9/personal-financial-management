@@ -14,21 +14,12 @@ import '../../core/utils/period_calculator.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../budget/budget_providers.dart';
+import '../investments/investment_providers.dart';
+import 'import_sheets.dart';
+import 'sheet_cells.dart';
 import '../transactions/transaction_providers.dart';
 
 const _uuid = Uuid();
-
-// ── Template type enum ────────────────────────────────────────────────────────
-
-enum _TemplateType {
-  transactions('Transactions', 'finlife_transactions_template.xlsx'),
-  investments('Investments', 'finlife_investments_template.xlsx'),
-  goals('Goals', 'finlife_goals_template.xlsx');
-
-  final String label;
-  final String fileName;
-  const _TemplateType(this.label, this.fileName);
-}
 
 // ── Row models ────────────────────────────────────────────────────────────────
 
@@ -54,11 +45,33 @@ class _TxRow {
   bool subcategoryWillBeCreated = false;
   bool instrumentWillBeCreated = false;
   bool goalNotFound = false;
+
+  /// The goal is not in the database yet but the Goals sheet of this same file
+  /// creates it, so the link is resolved after that sheet is written.
+  bool goalPending = false;
   String? periodCode;
   bool get isValid => _error == null;
   String? get error => _error;
-  bool get isInvestment =>
-      type == 'INVESTMENT_CONTRIBUTION' || type == 'INVESTMENT_WITHDRAWAL';
+
+  /// Types that move cash: these write a row in `transactions`.
+  /// OPENING_BALANCE books a holding that was already yours, and OPENING_CASH
+  /// is a setting, so neither does.
+  bool get writesTransaction =>
+      type == 'INCOME' ||
+      type == 'EXPENSE' ||
+      type == 'INVESTMENT_CONTRIBUTION' ||
+      type == 'INVESTMENT_WITHDRAWAL';
+
+  /// Types that write a row in `investment_records`.
+  bool get writesInvestmentRecord => kInvestmentTypes.contains(type);
+
+  /// The investment record type this row maps to.
+  String? get recordType => switch (type) {
+        'INVESTMENT_CONTRIBUTION' => 'CONTRIBUTION',
+        'INVESTMENT_WITHDRAWAL' => 'WITHDRAWAL',
+        kOpeningBalance => kOpeningBalance,
+        _ => null,
+      };
   _TxRow({
     required this.rowNumber,
     this.rawDate,
@@ -71,34 +84,6 @@ class _TxRow {
     this.instrumentName,
     this.instrumentType,
     this.goalName,
-  });
-}
-
-class _InvRow {
-  final int rowNumber;
-  final String? rawDate;
-  final String? recordType;
-  final String? instrumentName;
-  final String? instrumentType;
-  final int? amount;
-  final String? goalName;
-  final String? notes;
-  String? _error;
-  String? instrumentId;
-  bool instrumentWillBeCreated = false;
-  String? goalId;
-  String? periodCode;
-  bool get isValid => _error == null;
-  String? get error => _error;
-  _InvRow({
-    required this.rowNumber,
-    this.rawDate,
-    this.recordType,
-    this.instrumentName,
-    this.instrumentType,
-    this.amount,
-    this.goalName,
-    this.notes,
   });
 }
 
@@ -131,9 +116,12 @@ class _CatInfo {
 }
 
 class _ErrorRowData {
+  /// Which sheet the row is on. One file holds several, so a bare row number
+  /// is not enough to find the cell again.
+  final String? sheet;
   final int rowNumber;
   final String message;
-  const _ErrorRowData(this.rowNumber, this.message);
+  const _ErrorRowData(this.rowNumber, this.message, {this.sheet});
 }
 
 // ── Screen ────────────────────────────────────────────────────────────────────
@@ -146,65 +134,81 @@ class ImportDataScreen extends ConsumerStatefulWidget {
 }
 
 class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
-  _TemplateType _templateType = _TemplateType.transactions;
   bool _isWorking = false;
   String? _pickedFileName;
   bool _parsed = false;
 
   List<_TxRow> _txRows = [];
-  List<_InvRow> _invRows = [];
   List<_GoalRow> _goalRows = [];
 
-  int get _validCount {
-    switch (_templateType) {
-      case _TemplateType.transactions:
-        return _txRows.where((r) => r.isValid).length;
-      case _TemplateType.investments:
-        return _invRows.where((r) => r.isValid).length;
-      case _TemplateType.goals:
-        return _goalRows.where((r) => r.isValid).length;
+  /// The settings as they stood when the file was parsed, so the confirmation
+  /// can show what an OPENING_CASH row is about to replace. The cash balance is
+  /// a setting rather than a record: importing it overwrites, and every
+  /// net-worth figure in the app is computed from it.
+  int _obBeforeBalance = 0;
+  String _obBeforeDate = '';
+
+  /// How many existing transactions fall before a new opening balance date.
+  /// Moving that date forward drops them out of net worth, so the confirmation
+  /// names the number instead of leaving it to be discovered.
+  int _txBeforeNewObDate = 0;
+
+  /// The OPENING_CASH row, if the file has one. At most one is allowed.
+  _TxRow? get _openingCashRow {
+    for (final r in _txRows) {
+      if (r.type == kOpeningCash) return r;
     }
+    return null;
   }
 
-  int get _errorCount {
-    switch (_templateType) {
-      case _TemplateType.transactions:
-        return _txRows.where((r) => !r.isValid).length;
-      case _TemplateType.investments:
-        return _invRows.where((r) => !r.isValid).length;
-      case _TemplateType.goals:
-        return _goalRows.where((r) => !r.isValid).length;
-    }
-  }
+  int get _validCount =>
+      _txRows.where((r) => r.isValid).length +
+      _goalRows.where((r) => r.isValid).length;
+
+  int get _errorCount =>
+      _txRows.where((r) => !r.isValid).length +
+      _goalRows.where((r) => !r.isValid).length;
 
   void _resetParsed() {
     setState(() {
       _parsed = false;
       _pickedFileName = null;
       _txRows = [];
-      _invRows = [];
       _goalRows = [];
+      _txBeforeNewObDate = 0;
     });
   }
 
-  // ── Template generation ───────────────────────────────────────────────────
+  // ── Template generation ───────────────────────────────────────────────────  // ── Template generation ───────────────────────────────────────────────────
 
   Future<void> _downloadTemplate() async {
     setState(() => _isWorking = true);
     try {
       final db = ref.read(databaseProvider);
-      late Uint8List bytes;
 
-      switch (_templateType) {
-        case _TemplateType.transactions:
-          bytes = await _buildTxTemplate(db);
-        case _TemplateType.investments:
-          bytes = await _buildInvTemplate(db);
-        case _TemplateType.goals:
-          bytes = await _buildGoalTemplate();
-      }
+      final catRows = await db.customSelect(
+        'SELECT name, type FROM categories WHERE is_active = 1 ORDER BY type, name',
+      ).get();
+      final instrRows = await db.customSelect(
+        'SELECT investment_name, investment_type FROM investments ORDER BY investment_name',
+      ).get();
+      final goalRows = await db.customSelect(
+        "SELECT goal_name FROM goals WHERE status = 'IN_PROGRESS' ORDER BY goal_name",
+      ).get();
 
-      await downloadBytes(_templateType.fileName, bytes);
+      final bytes = buildImportWorkbook(
+        categories: [
+          for (final r in catRows)
+            (r.read<String>('name'), r.read<String>('type')),
+        ],
+        instruments: [
+          for (final r in instrRows)
+            (r.read<String>('investment_name'), r.read<String>('investment_type')),
+        ],
+        activeGoals: [for (final r in goalRows) r.read<String>('goal_name')],
+      );
+
+      await downloadBytes(kImportTemplateFileName, bytes);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -226,165 +230,7 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     }
   }
 
-  Future<Uint8List> _buildTxTemplate(dynamic db) async {
-    final catRows = await db.customSelect(
-      'SELECT name, type FROM categories WHERE is_active = 1 ORDER BY type, name',
-    ).get();
-
-    final excel = Excel.createExcel();
-    excel.delete('Sheet1');
-    final tx = excel['Transactions'];
-
-    final headers = [
-      'date', 'type', 'amount', 'category', 'subcategory',
-      'description', 'notes',
-      'investment_instrument', 'instrument_type', 'goal',
-    ];
-    for (var i = 0; i < headers.length; i++) {
-      final c = tx.cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0));
-      c.value = TextCellValue(headers[i]);
-      c.cellStyle = CellStyle(bold: true);
-    }
-    // Regular rows
-    tx.appendRow([TextCellValue('2026-11-01'), TextCellValue('EXPENSE'), TextCellValue(formatNumber(50000)), TextCellValue('Food'), TextCellValue('Lunch'), TextCellValue('Nasi goreng'), TextCellValue(''), TextCellValue(''), TextCellValue(''), TextCellValue('')]);
-    tx.appendRow([TextCellValue('2026-11-01'), TextCellValue('INCOME'), TextCellValue(formatNumber(8000000)), TextCellValue('Salary'), TextCellValue(''), TextCellValue('November 2026 salary'), TextCellValue(''), TextCellValue(''), TextCellValue(''), TextCellValue('')]);
-    // Investment split example: same date+type+instrument+description → 1 transaction, 2 records
-    tx.appendRow([TextCellValue('2026-11-01'), TextCellValue('INVESTMENT_CONTRIBUTION'), TextCellValue(formatNumber(1000000)), TextCellValue(''), TextCellValue(''), TextCellValue('Monthly saving'), TextCellValue(''), TextCellValue('Reksa Dana XYZ'), TextCellValue('Mutual Fund'), TextCellValue('Emergency Fund')]);
-    tx.appendRow([TextCellValue('2026-11-01'), TextCellValue('INVESTMENT_CONTRIBUTION'), TextCellValue(formatNumber(500000)), TextCellValue(''), TextCellValue(''), TextCellValue('Monthly saving'), TextCellValue(''), TextCellValue('Reksa Dana XYZ'), TextCellValue(''), TextCellValue('Retirement')]);
-
-    final ref_ = excel['Reference'];
-    void setCell(Sheet s, int col, int row, String value, {bool bold = false}) {
-      final c = s.cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row));
-      c.value = TextCellValue(value);
-      if (bold) c.cellStyle = CellStyle(bold: true);
-    }
-
-    setCell(ref_, 0, 0, 'Valid Types', bold: true);
-    setCell(ref_, 0, 1, 'INCOME');
-    setCell(ref_, 0, 2, 'EXPENSE');
-    setCell(ref_, 0, 3, 'INVESTMENT_CONTRIBUTION');
-    setCell(ref_, 0, 4, 'INVESTMENT_WITHDRAWAL');
-
-    setCell(ref_, 2, 0, 'Income Categories', bold: true);
-    setCell(ref_, 3, 0, 'Expense Categories', bold: true);
-    int incRow = 1, expRow = 1;
-    for (final r in catRows) {
-      final name = r.read<String>('name');
-      final type = r.read<String>('type');
-      if (type == 'INCOME') {
-        setCell(ref_, 2, incRow++, name);
-      } else if (type == 'EXPENSE') {
-        setCell(ref_, 3, expRow++, name);
-      }
-    }
-
-    setCell(ref_, 5, 0, 'Instrument Types', bold: true);
-    const instrTypes = ['Mutual Fund', 'Stock', 'Gold', 'Bond', 'Deposit', 'Other'];
-    for (var i = 0; i < instrTypes.length; i++) {
-      setCell(ref_, 5, i + 1, instrTypes[i]);
-    }
-
-    final goalDbRows = await db.customSelect(
-      "SELECT goal_name FROM goals WHERE status = 'IN_PROGRESS' ORDER BY goal_name",
-    ).get();
-    setCell(ref_, 7, 0, 'Active Goals', bold: true);
-    for (var i = 0; i < goalDbRows.length; i++) {
-      setCell(ref_, 7, i + 1, goalDbRows[i].read<String>('goal_name'));
-    }
-
-    return Uint8List.fromList(excel.encode()!);
-  }
-
-  Future<Uint8List> _buildInvTemplate(dynamic db) async {
-    final instrRows = await db.customSelect(
-      'SELECT investment_name, investment_type FROM investments ORDER BY investment_name',
-    ).get();
-    final goalRows = await db.customSelect(
-      "SELECT goal_name FROM goals WHERE status = 'IN_PROGRESS' ORDER BY goal_name",
-    ).get();
-
-    final excel = Excel.createExcel();
-    excel.delete('Sheet1');
-    final inv = excel['Investments'];
-
-    final headers = ['date', 'record_type', 'instrument_name', 'instrument_type', 'amount', 'goal_name', 'notes'];
-    for (var i = 0; i < headers.length; i++) {
-      final c = inv.cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0));
-      c.value = TextCellValue(headers[i]);
-      c.cellStyle = CellStyle(bold: true);
-    }
-    inv.appendRow([TextCellValue('2026-11-01'), TextCellValue('CONTRIBUTION'), TextCellValue('Reksa Dana XYZ'), TextCellValue('Mutual Fund'), TextCellValue(formatNumber(500000)), TextCellValue(''), TextCellValue('Monthly saving')]);
-    inv.appendRow([TextCellValue('2026-11-01'), TextCellValue('WITHDRAWAL'), TextCellValue('Reksa Dana XYZ'), TextCellValue(''), TextCellValue(formatNumber(100000)), TextCellValue(''), TextCellValue('Partial withdrawal')]);
-
-    final ref_ = excel['Reference'];
-    void setCell(Sheet s, int col, int row, String value, {bool bold = false}) {
-      final c = s.cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row));
-      c.value = TextCellValue(value);
-      if (bold) c.cellStyle = CellStyle(bold: true);
-    }
-
-    setCell(ref_, 0, 0, 'record_type values', bold: true);
-    setCell(ref_, 0, 1, 'CONTRIBUTION');
-    setCell(ref_, 0, 2, 'WITHDRAWAL');
-    setCell(ref_, 0, 3, 'OPENING_BALANCE');
-
-    setCell(ref_, 2, 0, 'instrument_type values', bold: true);
-    const iTypes = ['Mutual Fund', 'Gold', 'Deposit', 'Stock', 'Bond', 'Other'];
-    for (var i = 0; i < iTypes.length; i++) {
-      setCell(ref_, 2, i + 1, iTypes[i]);
-    }
-
-    setCell(ref_, 4, 0, 'Existing Instruments', bold: true);
-    setCell(ref_, 5, 0, 'Type', bold: true);
-    int instrRow = 1;
-    for (final r in instrRows) {
-      setCell(ref_, 4, instrRow, r.read<String>('investment_name'));
-      setCell(ref_, 5, instrRow, r.read<String>('investment_type'));
-      instrRow++;
-    }
-
-    setCell(ref_, 7, 0, 'Active Goals (for goal_name)', bold: true);
-    int gRow = 1;
-    for (final r in goalRows) {
-      setCell(ref_, 7, gRow++, r.read<String>('goal_name'));
-    }
-
-    return Uint8List.fromList(excel.encode()!);
-  }
-
-  Future<Uint8List> _buildGoalTemplate() async {
-    final excel = Excel.createExcel();
-    excel.delete('Sheet1');
-    final goals = excel['Goals'];
-
-    final headers = ['goal_name', 'target_amount', 'start_date', 'target_date', 'goal_category', 'notes'];
-    for (var i = 0; i < headers.length; i++) {
-      final c = goals.cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0));
-      c.value = TextCellValue(headers[i]);
-      c.cellStyle = CellStyle(bold: true);
-    }
-    goals.appendRow([TextCellValue('Emergency Fund'), TextCellValue(formatNumber(30000000)), TextCellValue('2026-01-01'), TextCellValue('2026-12-31'), TextCellValue('Savings'), TextCellValue('6 months expenses')]);
-    goals.appendRow([TextCellValue('House Down Payment'), TextCellValue(formatNumber(100000000)), TextCellValue('2026-01-01'), TextCellValue('2028-12-31'), TextCellValue('Property'), TextCellValue('')]);
-
-    final ref_ = excel['Reference'];
-    void setCell(Sheet s, int col, int row, String value, {bool bold = false}) {
-      final c = s.cell(CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row));
-      c.value = TextCellValue(value);
-      if (bold) c.cellStyle = CellStyle(bold: true);
-    }
-
-    setCell(ref_, 0, 0, 'Field Notes', bold: true);
-    setCell(ref_, 0, 1, 'goal_name: required, any text');
-    setCell(ref_, 0, 2, 'target_amount: positive integer (Rp)');
-    setCell(ref_, 0, 3, 'start_date: YYYY-MM-DD (required)');
-    setCell(ref_, 0, 4, 'target_date: YYYY-MM-DD (optional)');
-    setCell(ref_, 0, 5, 'goal_category: optional label');
-    setCell(ref_, 0, 6, 'notes: optional');
-
-    return Uint8List.fromList(excel.encode()!);
-  }
-
-  // ── File picking & parsing ────────────────────────────────────────────────
+  // ── File picking & parsing ──  // ── File picking & parsing ────────────────────────────────────────────────
 
   Future<void> _pickAndParse() async {
     setState(() => _isWorking = true);
@@ -406,24 +252,38 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       final db = ref.read(databaseProvider);
       final settings = await ref.read(appSettingsProvider.future);
 
-      List<_TxRow> txRows = [];
-      List<_InvRow> invRows = [];
-      List<_GoalRow> goalRows = [];
+      // Goals are read first: a goal named on the Goals sheet can be used by
+      // a row on the Transactions sheet of the same file, so the transaction
+      // parser needs to know which names are about to exist.
+      final goalRows = await _parseGoalRows(bytes);
+      final pendingGoalNames = <String>{
+        for (final g in goalRows)
+          if (g.isValid) g.goalName!.toLowerCase(),
+      };
 
-      switch (_templateType) {
-        case _TemplateType.transactions:
-          txRows = await _parseTxRows(bytes, db, settings.cutoffDay);
-        case _TemplateType.investments:
-          invRows = await _parseInvRows(bytes, db, settings.cutoffDay);
-        case _TemplateType.goals:
-          goalRows = await _parseGoalRows(bytes);
+      final txRows = await _parseTxRows(
+        bytes,
+        db,
+        settings.cutoffDay,
+        pendingGoalNames: pendingGoalNames,
+      );
+
+      // Only matters when the file sets a new opening balance date.
+      var txBefore = 0;
+      for (final r in txRows) {
+        if (r.isValid && r.type == kOpeningCash) {
+          txBefore = await db.transactionDao.countBefore(r.rawDate!);
+          break;
+        }
       }
 
       setState(() {
         _pickedFileName = file.name;
         _txRows = txRows;
-        _invRows = invRows;
         _goalRows = goalRows;
+        _obBeforeBalance = settings.openingCashBalance;
+        _obBeforeDate = settings.openingBalanceDate;
+        _txBeforeNewObDate = txBefore;
         _parsed = true;
       });
     } catch (e) {
@@ -439,15 +299,85 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
 
   // ── Transaction parsing ───────────────────────────────────────────────────
 
+  /// The order investment rows must be written in.
+  ///
+  /// trg_ir_ai checks an instrument's running balance after every insert, and
+  /// v_instrument_balance sums every record regardless of date — so a
+  /// withdrawal written before the holding that funds it aborts the import
+  /// even when the finished state would be perfectly valid. Rows arrive in
+  /// whatever order the spreadsheet happens to hold them, commonly with the
+  /// opening balances last.
+  ///
+  /// Opening balances come first whatever their date, since they describe what
+  /// was held before tracking began. The rest go in date order, and a
+  /// contribution precedes a withdrawal on the same day.
+  static int _writeOrder(_TxRow a, _TxRow b) {
+    int rank(_TxRow r) => switch (r.type) {
+          kOpeningBalance => 0,
+          'INVESTMENT_WITHDRAWAL' => 2,
+          _ => 1,
+        };
+    if (rank(a) == 0 || rank(b) == 0) {
+      final byRank = rank(a).compareTo(rank(b));
+      if (byRank != 0) return byRank;
+    }
+    final byDate = (a.rawDate ?? '').compareTo(b.rawDate ?? '');
+    if (byDate != 0) return byDate;
+    return rank(a).compareTo(rank(b));
+  }
+
+  /// Flags withdrawals that would overdraw their instrument.
+  ///
+  /// Checked here so it lands in the preview with the row number on it, rather
+  /// than aborting the whole import with a raw SQLite message after the user
+  /// has already pressed Import.
+  Future<void> _flagOverdrawnWithdrawals(List<_TxRow> rows, dynamic db) async {
+    final balances = await db.investmentDao.getInstrumentBalancesByName()
+        as Map<String, int>;
+    final running = <String, int>{...balances};
+
+    final investmentRows = rows
+        .where((r) => r.isValid && r.writesInvestmentRecord && r.instrumentName != null)
+        .toList()
+      ..sort(_writeOrder);
+
+    for (final row in investmentRows) {
+      final key = row.instrumentName!.toLowerCase();
+      final before = running[key] ?? 0;
+      if (row.type == 'INVESTMENT_WITHDRAWAL') {
+        if (row.amount! > before) {
+          row._error =
+              'Withdrawal of ${formatRupiah(row.amount!)} is more than the '
+              '${formatRupiah(before)} held in "${row.instrumentName}" '
+              'by ${row.rawDate}';
+          continue;
+        }
+        running[key] = before - row.amount!;
+      } else {
+        running[key] = before + row.amount!;
+      }
+    }
+  }
+
+  /// [pendingGoalNames] are goals the Goals sheet of the same file is about to
+  /// create — lower-cased. A row may link to one of those, so it is resolved
+  /// at import time rather than here.
   Future<List<_TxRow>> _parseTxRows(
     Uint8List bytes,
     dynamic db,
-    int cutoffDay,
-  ) async {
+    int cutoffDay, {
+    Set<String> pendingGoalNames = const {},
+  }) async {
     final excel = Excel.decodeBytes(bytes);
-    final sheet = excel.tables['Transactions'];
+    final sheet = excel.tables[kTransactionsSheet];
     if (sheet == null) {
-      throw Exception('No "Transactions" sheet found. Use the Transactions template.');
+      if (excel.tables[kGoalsSheet] == null) {
+        throw Exception(
+          'No "$kTransactionsSheet" or "$kGoalsSheet" sheet found. '
+          'Use the FinLife import template.',
+        );
+      }
+      return [];
     }
 
     final catDbRows = await db.customSelect(
@@ -486,14 +416,23 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
           r.read<String>('goal_id');
     }
 
-    const validTypes = {
-      'INCOME', 'EXPENSE', 'INVESTMENT_CONTRIBUTION', 'INVESTMENT_WITHDRAWAL',
-    };
+    final alreadyOpened =
+        await db.investmentDao.getInstrumentNamesWithOpeningBalance();
+
+    final validTypes = kValidImportTypes;
     final rows = <_TxRow>[];
+
+    // OPENING_CASH is a setting, so only one row may carry it. Opening
+    // balances are keyed by instrument *and* goal, because splitting one
+    // holding across goals uses the same repeated-row convention a
+    // contribution does — two rows for the same instrument with no goal is a
+    // duplicate, with different goals it is a split.
+    var openingCashSeen = 0;
+    final openingKeysSeen = <String>{};
 
     for (var i = 1; i < sheet.rows.length; i++) {
       final r = sheet.rows[i];
-      if (r.every((c) => c?.value == null)) continue;
+      if (sheetRowIsBlank(r)) continue;
 
       final row = _TxRow(
         rowNumber: i + 1,
@@ -516,11 +455,47 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       if (row.type == null || !validTypes.contains(row.type)) {
         row._error = 'Invalid type "${row.type ?? ''}"'; continue;
       }
-      if (row.amount == null || row.amount! <= 0) {
+      if (row.type == kOpeningCash) {
+        // Zero is a real answer here — you started with nothing.
+        if (row.amount == null || row.amount! < 0) {
+          row._error = 'Amount must be zero or a positive number for '
+              '$kOpeningCash';
+          continue;
+        }
+        if (++openingCashSeen > 1) {
+          row._error = 'Only one $kOpeningCash row is allowed — it is your '
+              'opening balance setting, not a record';
+          continue;
+        }
+      } else if (row.amount == null || row.amount! <= 0) {
         row._error = 'Amount must be a positive number'; continue;
       }
 
-      if (row.type == 'INCOME' || row.type == 'EXPENSE') {
+      if (row.type == kOpeningBalance) {
+        if (row.instrumentName == null) {
+          row._error = 'investment_instrument is required for $kOpeningBalance';
+          continue;
+        }
+        final nameLower = row.instrumentName!.toLowerCase();
+        if (alreadyOpened.contains(nameLower)) {
+          row._error = '"${row.instrumentName}" already has an opening '
+              'balance — skipped to avoid double-counting';
+          continue;
+        }
+        // Same instrument twice with no goal, or twice for one goal, is a
+        // duplicate. Across different goals it is a deliberate split.
+        final key = '$nameLower::${row.goalName?.toLowerCase() ?? ''}';
+        if (!openingKeysSeen.add(key)) {
+          row._error = row.goalName == null
+              ? '"${row.instrumentName}" appears more than once — give each '
+                  'row a different goal to split it'
+              : '"${row.instrumentName}" appears more than once for '
+                  '"${row.goalName}"';
+          continue;
+        }
+      }
+
+      if (kCategoryTypes.contains(row.type)) {
         if (row.categoryName == null) {
           row._error = 'Category is required for ${row.type}'; continue;
         }
@@ -546,7 +521,7 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
             }
           }
         }
-      } else if (row.isInvestment && row.instrumentName != null) {
+      } else if (row.writesInvestmentRecord && row.instrumentName != null) {
         // Look up or mark instrument for creation
         final existingId = instrMap[row.instrumentName!.toLowerCase()];
         if (existingId != null) {
@@ -554,11 +529,15 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
         } else {
           row.instrumentWillBeCreated = true;
         }
-        // Look up goal (soft warning — does not block import)
+        // Look up goal (soft warning — does not block import). A goal the
+        // Goals sheet of this same file is about to create counts as found;
+        // its id is resolved after that sheet is written.
         if (row.goalName != null) {
           final gId = goalMap[row.goalName!.toLowerCase()];
           if (gId != null) {
             row.goalId = gId;
+          } else if (pendingGoalNames.contains(row.goalName!.toLowerCase())) {
+            row.goalPending = true;
           } else {
             row.goalNotFound = true;
           }
@@ -568,95 +547,8 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       row.periodCode =
           financialPeriodCode(DateTime.parse(row.rawDate!), cutoffDay);
     }
-    return rows;
-  }
 
-  // ── Investment parsing ────────────────────────────────────────────────────
-
-  Future<List<_InvRow>> _parseInvRows(
-    Uint8List bytes,
-    dynamic db,
-    int cutoffDay,
-  ) async {
-    final excel = Excel.decodeBytes(bytes);
-    final sheet = excel.tables['Investments'];
-    if (sheet == null) {
-      throw Exception('No "Investments" sheet found. Use the Investments template.');
-    }
-
-    final instrDbRows = await db.customSelect(
-      'SELECT investment_id, investment_name FROM investments',
-    ).get();
-    final instrMap = <String, String>{}; // lowercase name → id
-    for (final r in instrDbRows) {
-      instrMap[r.read<String>('investment_name').toLowerCase()] =
-          r.read<String>('investment_id');
-    }
-
-    final goalDbRows = await db.customSelect(
-      "SELECT goal_id, goal_name FROM goals WHERE status = 'IN_PROGRESS'",
-    ).get();
-    final goalMap = <String, String>{}; // lowercase name → id
-    for (final r in goalDbRows) {
-      goalMap[r.read<String>('goal_name').toLowerCase()] =
-          r.read<String>('goal_id');
-    }
-
-    const validRecordTypes = {'CONTRIBUTION', 'WITHDRAWAL', 'OPENING_BALANCE'};
-    final rows = <_InvRow>[];
-
-    for (var i = 1; i < sheet.rows.length; i++) {
-      final r = sheet.rows[i];
-      if (r.every((c) => c?.value == null)) continue;
-
-      final row = _InvRow(
-        rowNumber: i + 1,
-        rawDate: _cellDate(r, 0),
-        recordType: _cellStr(r, 1)?.trim().toUpperCase(),
-        instrumentName: _nonEmpty(_cellStr(r, 2)),
-        instrumentType: _nonEmpty(_cellStr(r, 3)),
-        amount: _cellInt(r, 4),
-        goalName: _nonEmpty(_cellStr(r, 5)),
-        notes: _nonEmpty(_cellStr(r, 6)),
-      );
-      rows.add(row);
-
-      if (row.rawDate == null || DateTime.tryParse(row.rawDate!) == null) {
-        row._error = 'Invalid date "${row.rawDate ?? ''}"'; continue;
-      }
-      if (row.recordType == null || !validRecordTypes.contains(row.recordType)) {
-        row._error = 'record_type must be CONTRIBUTION or WITHDRAWAL'; continue;
-      }
-      if (row.amount == null || row.amount! <= 0) {
-        row._error = 'Amount must be a positive number'; continue;
-      }
-      if (row.instrumentName == null) {
-        row._error = 'instrument_name is required'; continue;
-      }
-
-      final existingInstrId = instrMap[row.instrumentName!.toLowerCase()];
-      if (existingInstrId != null) {
-        row.instrumentId = existingInstrId;
-      } else {
-        row.instrumentWillBeCreated = true;
-      }
-
-      if (row.goalName != null) {
-        if (row.recordType == 'WITHDRAWAL') {
-          row._error =
-              'goal_name is only valid for CONTRIBUTION and OPENING_BALANCE rows';
-          continue;
-        }
-        final gId = goalMap[row.goalName!.toLowerCase()];
-        if (gId == null) {
-          row._error = 'Goal "${row.goalName}" not found (or not IN_PROGRESS)'; continue;
-        }
-        row.goalId = gId;
-      }
-
-      row.periodCode =
-          financialPeriodCode(DateTime.parse(row.rawDate!), cutoffDay);
-    }
+    await _flagOverdrawnWithdrawals(rows, db);
     return rows;
   }
 
@@ -673,7 +565,7 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
 
     for (var i = 1; i < sheet.rows.length; i++) {
       final r = sheet.rows[i];
-      if (r.every((c) => c?.value == null)) continue;
+      if (sheetRowIsBlank(r)) continue;
 
       final row = _GoalRow(
         rowNumber: i + 1,
@@ -708,14 +600,14 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     if (_validCount == 0) return;
     final count = _validCount;
 
+    final cash = _openingCashRow;
+    final setsOpeningCash = cash != null && cash.isValid;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Confirm Import'),
-        content: Text(
-          'Import $count ${_templateType.label.toLowerCase()} record${count == 1 ? '' : 's'}?'
-          '${_errorCount > 0 ? '\n\n$_errorCount row${_errorCount == 1 ? '' : 's'} with errors will be skipped.' : ''}',
-        ),
+        content: _confirmContent(ctx, cash: setsOpeningCash ? cash : null),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Import')),
@@ -731,27 +623,29 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       final settings = await ref.read(appSettingsProvider.future);
       final now = DateTime.now().toIso8601String();
 
-      switch (_templateType) {
-        case _TemplateType.transactions:
-          await _importTransactions(db, settings.cutoffDay, now);
-        case _TemplateType.investments:
-          await _importInvestments(db, settings.cutoffDay, now);
-        case _TemplateType.goals:
-          await _importGoals(db, now);
-      }
+      // One transaction for the whole file. Goals, opening balances and
+      // movements arrive together, so a failure part way through must not
+      // leave goals created and the transactions that referenced them missing.
+      await db.transaction(() async {
+        // Goals first: rows on the Transactions sheet may link to a goal this
+        // same file creates.
+        await _importGoals(db, now);
+        await _importTransactions(db, settings.cutoffDay, now);
+      });
 
       ref.invalidate(transactionsForPeriodProvider);
       ref.invalidate(transactionKpisProvider);
       ref.invalidate(allBudgetProgressProvider);
+      // An import creates instruments and goals. Leaving these cached means
+      // the next screen to read them has a list older than the rows that now
+      // reference it — and a dropdown handed a value its items do not contain
+      // takes the whole form down.
+      ref.invalidate(allInvestmentsProvider);
+      ref.invalidate(instrumentSummaryProvider);
+      ref.invalidate(activeGoalsProvider);
 
       if (mounted) {
-        setState(() {
-          _parsed = false;
-          _pickedFileName = null;
-          _txRows = [];
-          _invRows = [];
-          _goalRows = [];
-        });
+        _resetParsed();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -771,115 +665,209 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     }
   }
 
-  /// Returns the group key used to merge investment split rows into one transaction.
-  /// Only rows with the same date, type, instrument name, and description share a group.
-  String _invGroupKey(_TxRow r) =>
-      '${r.rawDate}::${r.type}::${r.instrumentName!.toLowerCase()}::${(r.description ?? '').toLowerCase()}';
+  /// What the import is about to do.
+  ///
+  /// A row count is enough for anything that only adds rows. An OPENING_CASH
+  /// row *replaces* a setting that every net-worth figure in the app is
+  /// computed from, so when the file has one the dialog shows the before and
+  /// after explicitly rather than asking the user to trust a number they
+  /// cannot see.
+  Widget _confirmContent(BuildContext ctx, {_TxRow? cash}) {
+    final theme = Theme.of(ctx);
+    final children = <Widget>[];
+
+    final movements =
+        _txRows.where((r) => r.isValid && r.type != kOpeningCash).length;
+    final goals = _goalRows.where((r) => r.isValid).length;
+    final holdings = _txRows
+        .where((r) => r.isValid && r.type == kOpeningBalance)
+        .length;
+
+    if (cash != null) {
+      children.add(_DiffRow(
+        label: 'Opening cash balance',
+        before: formatRupiah(_obBeforeBalance),
+        after: formatRupiah(cash.amount!),
+      ));
+      children.add(_DiffRow(
+        label: 'Opening balance date',
+        before: _obBeforeDate.isEmpty
+            ? '—'
+            : formatTableDate(fromIsoDate(_obBeforeDate)),
+        after: formatTableDate(fromIsoDate(cash.rawDate!)),
+      ));
+    }
+
+    final adds = <String>[
+      if (goals > 0) '$goals goal${goals == 1 ? '' : 's'}',
+      if (holdings > 0)
+        '$holdings opening holding${holdings == 1 ? '' : 's'}',
+      if (movements - holdings > 0)
+        '${movements - holdings} transaction'
+            '${movements - holdings == 1 ? '' : 's'}',
+    ];
+    if (adds.isNotEmpty) {
+      if (children.isNotEmpty) children.add(const SizedBox(height: 4));
+      children.add(Text(
+        'Adds ${adds.join(', ')}.',
+        style: theme.textTheme.bodyMedium,
+      ));
+    }
+
+    // Moving the opening date forward excludes everything before it from net
+    // worth. The manual form warns about this; a bulk import otherwise would
+    // not.
+    final movesForward = cash != null &&
+        _obBeforeDate.isNotEmpty &&
+        cash.rawDate!.compareTo(_obBeforeDate) > 0;
+    if (movesForward && _txBeforeNewObDate > 0) {
+      children.add(const SizedBox(height: 12));
+      children.add(_WarnBox(
+        text: '$_txBeforeNewObDate existing transaction'
+            '${_txBeforeNewObDate == 1 ? '' : 's'} dated before the new '
+            'opening balance date will stop counting toward net worth.',
+      ));
+    }
+
+    if (_errorCount > 0) {
+      children.add(const SizedBox(height: 12));
+      children.add(Text(
+        '$_errorCount row${_errorCount == 1 ? '' : 's'} with errors will be skipped.',
+        style: theme.textTheme.bodySmall,
+      ));
+    }
+
+    if (cash != null) {
+      children.add(const SizedBox(height: 12));
+      children.add(Text(
+        'The cash balance replaces the current setting. Everything else is added.',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+        ),
+      ));
+    }
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: children,
+      ),
+    );
+  }
 
   Future<void> _importTransactions(dynamic db, int cutoffDay, String now) async {
-    final valid = _txRows.where((r) => r.isValid).toList();
+    final all = _txRows.where((r) => r.isValid).toList();
 
-    final uniqueCodes = valid.map((r) => r.periodCode!).toSet();
-    for (final code in uniqueCodes) {
+    // OPENING_CASH is a setting, not a record: it leaves the row list here and
+    // is written once. Importing it replaces what is stored.
+    for (final row in all) {
+      if (row.type == kOpeningCash) {
+        await db.settingsDao.setOpeningCashBalance(row.amount!);
+        await db.settingsDao.setOpeningBalanceDate(row.rawDate!);
+        ref.invalidate(appSettingsProvider);
+      }
+    }
+    final valid = all.where((r) => r.type != kOpeningCash).toList()
+      ..sort(_writeOrder);
+    if (valid.isEmpty) return;
+
+    // Goals created by the Goals sheet moments ago now have ids. Rows that
+    // named one were parked as `goalPending`; resolve them here.
+    if (valid.any((r) => r.goalPending)) {
+      final goalDbRows = await db.customSelect(
+        "SELECT goal_id, goal_name FROM goals WHERE status = 'IN_PROGRESS'",
+      ).get();
+      final goalMap = <String, String>{
+        for (final r in goalDbRows)
+          r.read<String>('goal_name').toLowerCase(): r.read<String>('goal_id'),
+      };
+      for (final row in valid) {
+        if (row.goalPending) {
+          row.goalId = goalMap[row.goalName!.toLowerCase()];
+        }
+      }
+    }
+
+    for (final code in valid.map((r) => r.periodCode!).toSet()) {
       final start = periodStartFromCode(code, cutoffDay);
       final end = periodEndFromCode(code, cutoffDay);
-      final year = financialYearFromCode(code);
       await db.customStatement(
         'INSERT OR IGNORE INTO financial_periods(period_code, start_date, end_date, financial_year) VALUES(?,?,?,?)',
-        [code, toIsoDate(start), toIsoDate(end), year],
+        [code, toIsoDate(start), toIsoDate(end), financialYearFromCode(code)],
       );
     }
 
-    // Build investment-split groups.
-    // Investment rows WITH an instrument name are grouped by _invGroupKey.
-    // Multiple rows sharing a key → one shared transaction, N investment_records.
-    final Map<String, List<int>> invGroups = {};
-    for (var i = 0; i < valid.length; i++) {
-      final row = valid[i];
-      if (row.isInvestment && row.instrumentName != null) {
-        (invGroups[_invGroupKey(row)] ??= []).add(i);
-      }
-    }
-    final Set<int> groupedIndices = {
-      for (final idxList in invGroups.values) ...idxList,
-    };
-
     final createdCatMap = <String, String>{};
     final createdInstrMap = <String, String>{};
-    final processedGroups = <String>{};
 
     for (var i = 0; i < valid.length; i++) {
       final row = valid[i];
 
-      // ── Auto-create category (INCOME/EXPENSE only) ───────────────────────
-      if (row.categoryWillBeCreated &&
-          row.categoryName != null &&
-          (row.type == 'INCOME' || row.type == 'EXPENSE')) {
-        final key = '${row.categoryName!.toLowerCase()}::${row.type}';
-        if (createdCatMap.containsKey(key)) {
-          row.categoryId = createdCatMap[key];
+      // ── Resolve the category, creating it if new ───────────────────────────
+      if (kCategoryTypes.contains(row.type) && row.categoryId == null) {
+        final catKey = '${row.categoryName!.toLowerCase()}::${row.type}';
+        if (createdCatMap.containsKey(catKey)) {
+          row.categoryId = createdCatMap[catKey];
         } else {
           final existing = await db.customSelect(
             'SELECT category_id FROM categories WHERE LOWER(name) = LOWER(?) AND type = ?',
             variables: [Variable(row.categoryName!.trim()), Variable(row.type!)],
           ).get();
-          String catId;
           if (existing.isNotEmpty) {
-            catId = existing.first.read<String>('category_id');
+            row.categoryId = existing.first.read<String>('category_id');
           } else {
-            catId = 'cat_import_${DateTime.now().millisecondsSinceEpoch}_$i';
+            final newCatId = 'cat_import_${DateTime.now().millisecondsSinceEpoch}_$i';
             await db.customStatement(
               'INSERT INTO categories(category_id, name, type, is_active) VALUES(?,?,?,1)',
-              [catId, row.categoryName!.trim(), row.type],
+              [newCatId, row.categoryName!.trim(), row.type],
             );
+            row.categoryId = newCatId;
           }
-          row.categoryId = catId;
-          createdCatMap[key] = catId;
+          createdCatMap[catKey] = row.categoryId!;
         }
       }
 
-      // ── Auto-create subcategory ──────────────────────────────────────────
-      if (row.subcategoryWillBeCreated &&
+      // ── Resolve the subcategory, creating it if new ────────────────────────
+      if (row.categoryId != null &&
           row.subcategoryName != null &&
-          row.categoryId != null) {
+          row.subcategoryId == null) {
         final existingSubs = await db.customSelect(
           'SELECT subcategory_id FROM subcategories WHERE category_id = ? AND LOWER(name) = LOWER(?)',
           variables: [Variable(row.categoryId!), Variable(row.subcategoryName!.trim())],
         ).get();
-        String subId;
         if (existingSubs.isNotEmpty) {
-          subId = existingSubs.first.read<String>('subcategory_id');
+          row.subcategoryId = existingSubs.first.read<String>('subcategory_id');
         } else {
-          subId = 'sub_import_${DateTime.now().millisecondsSinceEpoch}_$i';
+          final subId = 'sub_import_${DateTime.now().millisecondsSinceEpoch}_$i';
           await db.customStatement(
             'INSERT INTO subcategories(subcategory_id, category_id, name, is_active) VALUES(?,?,?,1)',
             [subId, row.categoryId, row.subcategoryName!.trim()],
           );
+          row.subcategoryId = subId;
         }
-        row.subcategoryId = subId;
       }
 
-      // ── Plain transaction (no investment record) ─────────────────────────
-      if (!groupedIndices.contains(i)) {
-        final txId = _uuid.v4();
+      // ── The transaction ────────────────────────────────────────────────────
+      // One per row. An earlier version merged rows that shared a date, type,
+      // instrument and description into a single transaction with several
+      // investment records hanging off it — but ix_ir_unique_tx allows only one
+      // record per transaction, so importing the template's own split example
+      // failed with a UNIQUE violation. One transaction per row totals the same
+      // cash and needs no schema change.
+      String? txId;
+      if (row.writesTransaction) {
+        txId = _uuid.v4();
         await db.customStatement(
           'INSERT INTO transactions(transaction_id, transaction_date, type, category_id, subcategory_id, description, amount, period_code, notes, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-          [txId, row.rawDate, row.type, row.categoryId, row.subcategoryId, row.description, row.amount, row.periodCode, row.notes, now, now],
+          [txId, row.rawDate, row.type, row.categoryId, row.subcategoryId,
+           row.description, row.amount, row.periodCode, row.notes, now, now],
         );
-        continue;
       }
 
-      // ── Investment row with instrument → grouped split path ──────────────
-      final groupKey = _invGroupKey(row);
-      if (processedGroups.contains(groupKey)) continue;
-      processedGroups.add(groupKey);
+      // ── The investment record ──────────────────────────────────────────────
+      if (!row.writesInvestmentRecord || row.instrumentName == null) continue;
 
-      final groupRows =
-          invGroups[groupKey]!.map((idx) => valid[idx]).toList();
-      final totalAmount =
-          groupRows.fold<int>(0, (sum, r) => sum + r.amount!);
-
-      // Resolve instrument (create once per unique name)
       final instrLower = row.instrumentName!.toLowerCase();
       String instrumentId;
       if (createdInstrMap.containsKey(instrLower)) {
@@ -888,118 +876,36 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
         instrumentId = row.instrumentId!;
         createdInstrMap[instrLower] = instrumentId;
       } else {
-        // Double-check DB in case another row already inserted it
-        final existingInstrs = await db.customSelect(
+        // Check again in case an earlier row in this same import made it.
+        final existing = await db.customSelect(
           'SELECT investment_id FROM investments WHERE LOWER(investment_name) = LOWER(?)',
           variables: [Variable(row.instrumentName!.trim())],
         ).get();
-        if (existingInstrs.isNotEmpty) {
-          instrumentId = existingInstrs.first.read<String>('investment_id');
+        if (existing.isNotEmpty) {
+          instrumentId = existing.first.read<String>('investment_id');
         } else {
-          final newId = _uuid.v4();
+          instrumentId = _uuid.v4();
           final instrType = (row.instrumentType ?? '').trim().isNotEmpty
               ? row.instrumentType!.trim()
               : 'Other';
           await db.customStatement(
             'INSERT INTO investments(investment_id, investment_name, investment_type, notes, created_at, updated_at) VALUES(?,?,?,?,?,?)',
-            [newId, row.instrumentName!.trim(), instrType, null, now, now],
+            [instrumentId, row.instrumentName!.trim(), instrType, null, now, now],
           );
-          instrumentId = newId;
         }
         createdInstrMap[instrLower] = instrumentId;
       }
 
-      // Create the shared transaction (total of all split amounts)
-      final txId = _uuid.v4();
-      await db.customStatement(
-        'INSERT INTO transactions(transaction_id, transaction_date, type, category_id, subcategory_id, description, amount, period_code, notes, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-        [txId, row.rawDate, row.type, null, null, row.description, totalAmount, row.periodCode, row.notes, now, now],
-      );
-
-      // Create one investment_record per row in the group
-      final recordType =
-          row.type == 'INVESTMENT_CONTRIBUTION' ? 'CONTRIBUTION' : 'WITHDRAWAL';
-      for (final grRow in groupRows) {
-        final recordId = _uuid.v4();
-        await db.customStatement(
-          'INSERT INTO investment_records(investment_record_id, investment_id, transaction_id, record_type, investment_date, amount, goal_id, notes, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
-          [recordId, instrumentId, txId, recordType, grRow.rawDate, grRow.amount, grRow.goalId, grRow.notes, now, now],
-        );
-      }
-    }
-  }
-
-  Future<void> _importInvestments(dynamic db, int cutoffDay, String now) async {
-    final valid = _invRows.where((r) => r.isValid).toList();
-
-    final uniqueCodes = valid.map((r) => r.periodCode!).toSet();
-    for (final code in uniqueCodes) {
-      final start = periodStartFromCode(code, cutoffDay);
-      final end = periodEndFromCode(code, cutoffDay);
-      final year = financialYearFromCode(code);
-      await db.customStatement(
-        'INSERT OR IGNORE INTO financial_periods(period_code, start_date, end_date, financial_year) VALUES(?,?,?,?)',
-        [code, toIsoDate(start), toIsoDate(end), year],
-      );
-    }
-
-    final createdInstrMap = <String, String>{};
-
-    for (var i = 0; i < valid.length; i++) {
-      final row = valid[i];
-
-      String instrumentId;
-      if (row.instrumentId != null) {
-        instrumentId = row.instrumentId!;
-      } else {
-        final nameLower = row.instrumentName!.toLowerCase();
-        if (createdInstrMap.containsKey(nameLower)) {
-          instrumentId = createdInstrMap[nameLower]!;
-        } else {
-          final existingInstrs = await db.customSelect(
-            'SELECT investment_id FROM investments WHERE LOWER(investment_name) = LOWER(?)',
-            variables: [Variable(row.instrumentName!.trim())],
-          ).get();
-          if (existingInstrs.isNotEmpty) {
-            instrumentId = existingInstrs.first.read<String>('investment_id');
-          } else {
-            final newInstrId = _uuid.v4();
-            final instrType = (row.instrumentType ?? '').trim().isNotEmpty
-                ? row.instrumentType!.trim()
-                : 'Other';
-            await db.customStatement(
-              'INSERT INTO investments(investment_id, investment_name, investment_type, notes, created_at, updated_at) VALUES(?,?,?,?,?,?)',
-              [newInstrId, row.instrumentName!.trim(), instrType, null, now, now],
-            );
-            instrumentId = newInstrId;
-          }
-          createdInstrMap[nameLower] = instrumentId;
-        }
-      }
-
-      final recordId = _uuid.v4();
-      // OPENING_BALANCE books a pre-existing holding — no cash moved, so no
-      // transaction is written and transaction_id stays null.
-      final isOpening = row.recordType == 'OPENING_BALANCE';
-      final txId = isOpening ? null : _uuid.v4();
-
-      if (!isOpening) {
-        final txType = row.recordType == 'CONTRIBUTION'
-            ? 'INVESTMENT_CONTRIBUTION'
-            : 'INVESTMENT_WITHDRAWAL';
-
-        await db.customStatement(
-          'INSERT INTO transactions(transaction_id, transaction_date, type, category_id, subcategory_id, description, amount, period_code, notes, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-          [txId, row.rawDate, txType, null, null, null, row.amount, row.periodCode, null, now, now],
-        );
-      }
-
+      // OPENING_BALANCE books a holding that was already yours: no money moved,
+      // so transaction_id stays null.
       await db.customStatement(
         'INSERT INTO investment_records(investment_record_id, investment_id, transaction_id, record_type, investment_date, amount, goal_id, notes, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
-        [recordId, instrumentId, txId, row.recordType, row.rawDate, row.amount, row.goalId, row.notes, now, now],
+        [_uuid.v4(), instrumentId, txId, row.recordType!, row.rawDate,
+         row.amount, row.goalId, row.notes, now, now],
       );
     }
   }
+
 
   Future<void> _importGoals(dynamic db, String now) async {
     final valid = _goalRows.where((r) => r.isValid).toList();
@@ -1013,141 +919,123 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
   }
 
   // ── Cell readers ──────────────────────────────────────────────────────────
+  // Thin aliases over sheet_cells.dart, which the opening-balance sheet parser
+  // shares. Kept as statics so the call sites below read unchanged.
 
-  static String? _cellStr(List<Data?> row, int col) {
-    if (col >= row.length) return null;
-    final v = row[col]?.value;
-    return v?.toString();
-  }
-
-  static String? _nonEmpty(String? s) =>
-      (s == null || s.trim().isEmpty) ? null : s.trim();
-
-  static int? _cellInt(List<Data?> row, int col) {
-    if (col >= row.length) return null;
-    final v = row[col]?.value;
-    if (v == null) return null;
-    if (v is IntCellValue) return v.value;
-    if (v is DoubleCellValue) return v.value.round();
-    // Handle formatted numbers like "1.000.000" (dots as thousands separators)
-    final s = v.toString().replaceAll('.', '').split(',').first.trim();
-    return int.tryParse(s);
-  }
-
-  static String? _cellDate(List<Data?> row, int col) {
-    if (col >= row.length) return null;
-    final v = row[col]?.value;
-    if (v == null) return null;
-    if (v is DateCellValue) {
-      return '${v.year}-${v.month.toString().padLeft(2, '0')}-${v.day.toString().padLeft(2, '0')}';
-    }
-    if (v is DateTimeCellValue) {
-      return '${v.year}-${v.month.toString().padLeft(2, '0')}-${v.day.toString().padLeft(2, '0')}';
-    }
-    final s = v.toString().trim();
-    if (RegExp(r'^\d{4}-\d{2}-\d{2}').hasMatch(s)) return s.substring(0, 10);
-    return s;
-  }
+  static String? _cellStr(List<Data?> row, int col) => sheetStr(row, col);
+  static String? _nonEmpty(String? s) => sheetNonEmpty(s);
+  static int? _cellInt(List<Data?> row, int col) => sheetInt(row, col);
+  static String? _cellDate(List<Data?> row, int col) => sheetDate(row, col);
 
   // ── Build ─────────────────────────────────────────────────────────────────
 
   String? _newItemNote() {
-    switch (_templateType) {
-      case _TemplateType.transactions:
-        final newCats = _txRows
-            .where((r) => r.isValid && r.categoryWillBeCreated)
-            .map((r) => '${r.categoryName!.toLowerCase()}::${r.type}')
-            .toSet()
-            .length;
-        final newSubs = _txRows
-            .where((r) => r.isValid && r.subcategoryWillBeCreated)
-            .length;
-        final newInstrs = _txRows
-            .where((r) => r.isValid && r.instrumentWillBeCreated)
-            .map((r) => r.instrumentName!.toLowerCase())
-            .toSet()
-            .length;
-        final goalsNotFound = _txRows
-            .where((r) => r.isValid && r.goalNotFound)
-            .map((r) => r.goalName!.toLowerCase())
-            .toSet()
-            .length;
-        final parts = <String>[];
-        if (newCats > 0) parts.add('$newCats new categor${newCats == 1 ? 'y' : 'ies'}');
-        if (newSubs > 0) parts.add('$newSubs new sub-categor${newSubs == 1 ? 'y' : 'ies'}');
-        if (newInstrs > 0) parts.add('$newInstrs new investment instrument${newInstrs == 1 ? '' : 's'}');
-        String? note =
-            parts.isNotEmpty ? '${parts.join(', ')} will be created.' : null;
-        if (goalsNotFound > 0) {
-          final warn =
-              '$goalsNotFound goal${goalsNotFound == 1 ? '' : 's'} not found — goal links will be skipped.';
-          note = note != null ? '$note $warn' : warn;
-        }
-        return note;
-      case _TemplateType.investments:
-        final n = _invRows.where((r) => r.isValid && r.instrumentWillBeCreated).length;
-        return n > 0 ? '$n new instrument${n == 1 ? '' : 's'} will be created.' : null;
-      case _TemplateType.goals:
-        return null;
+    final parts = <String>[];
+
+    final cash = _openingCashRow;
+    if (cash != null && cash.isValid) {
+      parts.add('opening cash balance will be set to '
+          '${formatRupiah(cash.amount!)}');
     }
+
+    final newCats = _txRows
+        .where((r) => r.isValid && r.categoryWillBeCreated)
+        .map((r) => '${r.categoryName!.toLowerCase()}::${r.type}')
+        .toSet()
+        .length;
+    final newSubs =
+        _txRows.where((r) => r.isValid && r.subcategoryWillBeCreated).length;
+    final newInstrs = _txRows
+        .where((r) => r.isValid && r.instrumentWillBeCreated)
+        .map((r) => r.instrumentName!.toLowerCase())
+        .toSet()
+        .length;
+
+    if (newCats > 0) {
+      parts.add('$newCats new categor${newCats == 1 ? 'y' : 'ies'} will be created');
+    }
+    if (newSubs > 0) {
+      parts.add('$newSubs new sub-categor${newSubs == 1 ? 'y' : 'ies'} will be created');
+    }
+    if (newInstrs > 0) {
+      parts.add('$newInstrs new instrument${newInstrs == 1 ? '' : 's'} will be created');
+    }
+
+    final goalsNotFound = _txRows
+        .where((r) => r.isValid && r.goalNotFound)
+        .map((r) => r.goalName!.toLowerCase())
+        .toSet()
+        .length;
+
+    String? note;
+    if (parts.isNotEmpty) {
+      final joined = parts.join('; ');
+      note = '${joined[0].toUpperCase()}${joined.substring(1)}.';
+    }
+    if (goalsNotFound > 0) {
+      final warn = '$goalsNotFound goal${goalsNotFound == 1 ? '' : 's'} not '
+          'found — goal links will be skipped.';
+      note = note != null ? '$note $warn' : warn;
+    }
+    return note;
   }
 
-  List<_ErrorRowData> _errorRows() {
-    switch (_templateType) {
-      case _TemplateType.transactions:
-        return _txRows.where((r) => !r.isValid).map((r) => _ErrorRowData(r.rowNumber, r.error!)).toList();
-      case _TemplateType.investments:
-        return _invRows.where((r) => !r.isValid).map((r) => _ErrorRowData(r.rowNumber, r.error!)).toList();
-      case _TemplateType.goals:
-        return _goalRows.where((r) => !r.isValid).map((r) => _ErrorRowData(r.rowNumber, r.error!)).toList();
-    }
-  }
+  /// Errors from both sheets, each labelled with the sheet it came from —
+  /// "row 7" means nothing when a file holds more than one sheet.
+  List<_ErrorRowData> _errorRows() => [
+        for (final r in _txRows)
+          if (!r.isValid)
+            _ErrorRowData(r.rowNumber, r.error!, sheet: kTransactionsSheet),
+        for (final r in _goalRows)
+          if (!r.isValid)
+            _ErrorRowData(r.rowNumber, r.error!, sheet: kGoalsSheet),
+      ];
 
-  Widget _buildFieldGuide(ThemeData theme) {
-    switch (_templateType) {
-      case _TemplateType.transactions:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
-            _FieldRow(label: 'date', hint: 'YYYY-MM-DD (e.g. 2026-11-01)'),
-            _FieldRow(label: 'type', hint: 'INCOME · EXPENSE · INVESTMENT_CONTRIBUTION · INVESTMENT_WITHDRAWAL'),
-            _FieldRow(label: 'amount', hint: 'Positive integer in IDR — for investment splits this is the per-record amount'),
-            _FieldRow(label: 'category', hint: 'Required for INCOME/EXPENSE; leave blank for investment types'),
-            _FieldRow(label: 'subcategory', hint: 'Optional — created automatically if it does not exist'),
-            _FieldRow(label: 'description', hint: 'Optional'),
-            _FieldRow(label: 'notes', hint: 'Optional — per investment record'),
-            _FieldRow(label: 'investment_instrument', hint: 'Investment instrument name — created automatically if new (required to auto-create an investment record)'),
-            _FieldRow(label: 'instrument_type', hint: 'Only needed for new instruments: Mutual Fund · Stock · Gold · Bond · Deposit · Other'),
-            _FieldRow(label: 'goal', hint: 'Optional — link to an active goal. Repeat rows with same date/type/instrument/description to split across multiple goals'),
-          ],
-        );
-      case _TemplateType.investments:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
-            _FieldRow(label: 'date', hint: 'YYYY-MM-DD'),
-            _FieldRow(label: 'record_type', hint: 'CONTRIBUTION or WITHDRAWAL'),
-            _FieldRow(label: 'instrument_name', hint: 'Existing or new instrument name — created automatically if not found'),
-            _FieldRow(label: 'instrument_type', hint: 'Only needed for new instruments: Mutual Fund · Gold · Deposit · Stock · Bond · Other'),
-            _FieldRow(label: 'amount', hint: 'Positive integer in IDR'),
-            _FieldRow(label: 'goal_name', hint: 'Optional — link CONTRIBUTION to an existing active goal'),
-            _FieldRow(label: 'notes', hint: 'Optional'),
-          ],
-        );
-      case _TemplateType.goals:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
-            _FieldRow(label: 'goal_name', hint: 'Required — unique goal name'),
-            _FieldRow(label: 'target_amount', hint: 'Positive integer in IDR (e.g. 30000000)'),
-            _FieldRow(label: 'start_date', hint: 'YYYY-MM-DD — when saving begins'),
-            _FieldRow(label: 'target_date', hint: 'YYYY-MM-DD — optional deadline'),
-            _FieldRow(label: 'goal_category', hint: 'Optional label (e.g. Property, Emergency)'),
-            _FieldRow(label: 'notes', hint: 'Optional'),
-          ],
-        );
-    }
-  }
+  Widget _buildFieldGuide(ThemeData theme) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Sheet "$kTransactionsSheet"', style: theme.textTheme.labelLarge),
+          const SizedBox(height: 6),
+          Text(
+            'One row per movement. The type column says what the row does:',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          for (final t in kImportTypes)
+            _FieldRow(label: t.value, hint: t.description),
+          const SizedBox(height: 12),
+          const _FieldRow(label: 'date', hint: 'YYYY-MM-DD (e.g. 2026-11-01)'),
+          const _FieldRow(label: 'amount', hint: 'Positive whole rupiah — for a split, the per-record amount'),
+          const _FieldRow(label: 'category / subcategory', hint: 'INCOME and EXPENSE only. Created automatically if new'),
+          const _FieldRow(label: 'description / notes', hint: 'Optional'),
+          const _FieldRow(label: 'investment_instrument', hint: 'Investment types only — created automatically if new'),
+          const _FieldRow(label: 'instrument_type', hint: 'Only for a new instrument: Mutual Fund · Gold · Deposit · Stock · Bond · Other'),
+          const _FieldRow(label: 'goal', hint: 'Optional. Repeat a row with the same date, type, instrument and description to split one contribution across goals'),
+          const SizedBox(height: 16),
+          Text('Sheet "$kGoalsSheet"', style: theme.textTheme.labelLarge),
+          const SizedBox(height: 6),
+          Text(
+            'Optional. Goals are created first, so a goal named here can be '
+            'used in the goal column above.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          const _FieldRow(label: 'goal_name', hint: 'Required — unique goal name'),
+          const _FieldRow(label: 'target_amount', hint: 'Positive whole rupiah (e.g. 30000000)'),
+          const _FieldRow(label: 'start_date', hint: 'YYYY-MM-DD — when saving begins'),
+          const _FieldRow(label: 'target_date', hint: 'YYYY-MM-DD — optional deadline'),
+          const _FieldRow(label: 'goal_category', hint: 'Optional label (e.g. Property, Emergency)'),
+          const _FieldRow(label: 'notes', hint: 'Optional'),
+          const SizedBox(height: 14),
+          const _WarnBox(
+            text: 'Do not enter the same money as both OPENING_CASH and '
+                'OPENING_BALANCE. Cash and holdings are added together for net '
+                'worth, so it would count twice. A holding that already has an '
+                'opening balance is skipped rather than doubled.',
+          ),
+        ],
+      );
+
 
   @override
   Widget build(BuildContext context) {
@@ -1160,27 +1048,20 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 24, 16, 48),
               children: [
-                SegmentedButton<_TemplateType>(
-                  segments: _TemplateType.values
-                      .map((t) => ButtonSegment(value: t, label: Text(t.label)))
-                      .toList(),
-                  selected: {_templateType},
-                  onSelectionChanged: (s) {
-                    setState(() => _templateType = s.first);
-                    _resetParsed();
-                  },
-                ),
-
-                const SizedBox(height: 20),
-
+                // Four segments do not fit a phone's width, and a
+                // SegmentedButton does not wrap — it overflows. Let it take its
+                // natural size and scroll instead.
                 _StepCard(
                   number: '1',
                   title: 'Download Template',
-                  subtitle: _step1Subtitle(),
+                  subtitle: 'One file for everything: your starting balances, '
+                      'your transactions and your goals. It comes pre-filled '
+                      'with your own categories, instruments and goals to copy '
+                      'from.',
                   child: FilledButton.icon(
                     onPressed: _downloadTemplate,
                     icon: const Icon(Icons.download_outlined),
-                    label: Text('Download ${_templateType.label} Template'),
+                    label: const Text('Download Import Template'),
                   ),
                 ),
 
@@ -1189,7 +1070,8 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
                 _StepCard(
                   number: '2',
                   title: 'Fill in the Template',
-                  subtitle: 'Open the file in Excel or Google Sheets. Delete the example rows when done.',
+                  subtitle: 'Open it in Excel or Google Sheets. Fill only the '
+                      'rows you need and delete the examples when done.',
                   child: _buildFieldGuide(theme),
                 ),
 
@@ -1198,7 +1080,7 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
                 _StepCard(
                   number: '3',
                   title: 'Import File',
-                  subtitle: 'Select the filled template to preview and import.',
+                  subtitle: 'Choose the filled file to preview and import.',
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -1246,19 +1128,94 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     );
   }
 
-  String _step1Subtitle() {
-    switch (_templateType) {
-      case _TemplateType.transactions:
-        return 'Get the .xlsx template pre-filled with your existing categories.';
-      case _TemplateType.investments:
-        return 'Get the .xlsx template pre-filled with your existing instruments and active goals.';
-      case _TemplateType.goals:
-        return 'Get the .xlsx template for creating savings goals in bulk.';
-    }
-  }
 }
 
 // ── UI sub-widgets ────────────────────────────────────────────────────────────
+
+/// One "was → will be" line in the opening-balance confirmation.
+class _DiffRow extends StatelessWidget {
+  final String label;
+  final String before;
+  final String after;
+
+  const _DiffRow({
+    required this.label,
+    required this.before,
+    required this.after,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.55);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: theme.textTheme.labelMedium),
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  before,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: muted,
+                    decoration: TextDecoration.lineThrough,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Icon(Icons.arrow_forward, size: 13, color: muted),
+              ),
+              Flexible(
+                child: Text(
+                  after,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A bordered caution note. Used where an import can quietly change figures the
+/// user did not ask it to touch.
+class _WarnBox extends StatelessWidget {
+  final String text;
+
+  const _WarnBox({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.error.withValues(alpha: 0.4)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.warning_amber_rounded,
+              size: 16, color: theme.colorScheme.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: theme.textTheme.bodySmall),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _StepCard extends StatelessWidget {
   final String number;
@@ -1462,7 +1419,11 @@ class _ErrorList extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Row ${r.rowNumber}  ',
+                  // Naming the sheet matters now that one file holds several:
+                  // "row 7" alone does not say which tab to open.
+                  r.sheet == null
+                      ? 'Row ${r.rowNumber}  '
+                      : '${r.sheet}, row ${r.rowNumber}  ',
                   style: theme.textTheme.labelSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
