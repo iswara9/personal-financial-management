@@ -100,6 +100,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('ReportData figures', () {
+    test('cashBalance is net worth less the recorded investments', () {
+      // Net worth is the opening cash walked forward plus the investments, so
+      // taking the investments back out leaves the cash.
+      expect(_data().cashBalance, 50000000 - 18000000);
+    });
+
     test('savingsRate is null when there was no income', () {
       expect(_data(income: 0, savings: -500000).savingsRate, isNull);
     });

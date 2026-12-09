@@ -66,6 +66,13 @@ class ReportData {
     return '$month ${2000 + yy}';
   }
 
+  /// What is left in cash: net worth is this plus the recorded investment
+  /// balance, so the two halves of the headline figure are always visible.
+  /// Derived rather than queried — the dashboard builds net worth by walking
+  /// every transaction forward from the opening cash balance and adding the
+  /// investments, so subtracting them back out gives the cash exactly.
+  int get cashBalance => netWorth - totalInvestment;
+
   /// Income kept rather than spent, as a fraction. Null when there was no
   /// income to divide by — a percentage of nothing says nothing.
   double? get savingsRate => income <= 0 ? null : savings / income;
@@ -390,10 +397,15 @@ class ReportGenerator {
                   style:
                       pw.TextStyle(font: _display, fontSize: 28, color: _ink),
                 ),
-                pw.SizedBox(height: 2),
+                pw.SizedBox(height: 3),
+                // The two halves of that figure. Cash starts at the opening
+                // balance in Settings and carries every transaction since;
+                // the savings figure below is this period's flow only, so it
+                // deliberately does not include either.
                 pw.Text(
-                  'Everything you own minus everything you owe.',
-                  style: const pw.TextStyle(fontSize: 8, color: _muted),
+                  '${formatRupiah(data.cashBalance)} in cash  ·  '
+                  '${formatRupiah(data.totalInvestment)} invested',
+                  style: const pw.TextStyle(fontSize: 8.5, color: _muted),
                 ),
               ],
             ),
