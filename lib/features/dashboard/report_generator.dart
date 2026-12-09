@@ -165,11 +165,8 @@ class ReportGenerator {
   /// including any the user typed into a description or a note.
   static late pw.Font _display;
 
-  static const _primary = PdfColors.blue900;
-  static const _incomeColor = PdfColors.green800;
-  static const _expenseColor = PdfColors.red800;
-  static const _headerBg = PdfColor(0.098, 0.325, 0.627); // blue800
-  static const _altRow = PdfColors.grey100;
+  /// Alternate table rows: a tint of the paper, not a grey.
+  static const _tableAlt = PdfColor.fromInt(0xFFFBF6F9);
 
   static Future<pw.Font> _loadFont(String asset) async =>
       pw.Font.ttf(await rootBundle.load(asset));
@@ -1002,79 +999,101 @@ class ReportGenerator {
         ),
       );
 
-  // ── Section title ────────────────────────────────────────────────────────────
+  // ── Section chrome ───────────────────────────────────────────────────────────
 
-  static pw.Widget _sectionTitle(String title) => pw.Container(
-        margin: const pw.EdgeInsets.only(top: 20, bottom: 6),
-        padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+  /// A section heading in the same voice as the summary page: the display face
+  /// over a hairline, with a line of plain English under it saying what the
+  /// table below is.
+  static pw.Widget _sectionTitle(String title, [String? subtitle]) =>
+      pw.Container(
+        // Pinned: left to size itself, a heading that lands at a page break
+        // drops its text, still fits, and leaves the rule behind on its own.
+        height: subtitle == null ? 26 : 38,
+        margin: const pw.EdgeInsets.only(top: 18, bottom: 8),
+        padding: const pw.EdgeInsets.only(bottom: 5),
         decoration: const pw.BoxDecoration(
-          color: _primary,
-          borderRadius: pw.BorderRadius.all(pw.Radius.circular(3)),
+          border: pw.Border(bottom: pw.BorderSide(color: _hairline)),
         ),
-        child: pw.Text(
-          title,
-          style: pw.TextStyle(
-            color: PdfColors.white,
-            fontWeight: pw.FontWeight.bold,
-            fontSize: 10,
-          ),
+        // A Row takes the full width. A bare Column would shrink to its own
+        // text and the rule would stop mid-page.
+        child: pw.Row(
+          children: [
+            pw.Expanded(
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    title,
+                    style:
+                        pw.TextStyle(font: _display, fontSize: 15, color: _ink),
+                  ),
+                  if (subtitle != null) ...[
+                    pw.SizedBox(height: 2),
+                    pw.Text(
+                      subtitle,
+                      style: const pw.TextStyle(fontSize: 7.5, color: _muted),
+                      maxLines: 1,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+
+  /// Every detail table, in one style: a blush header, hairline rules and a
+  /// barely-there tint on alternate rows. Quiet enough to read a hundred rows
+  /// of it without the grid shouting over the figures.
+  static pw.Widget _dataTable({
+    required List<String> headers,
+    required List<List<String>> rows,
+    required Map<int, pw.AlignmentGeometry> alignments,
+    double fontSize = 8.5,
+  }) =>
+      pw.TableHelper.fromTextArray(
+        headers: headers,
+        data: rows,
+        headerStyle: pw.TextStyle(
+          fontSize: fontSize,
+          fontWeight: pw.FontWeight.bold,
+          color: _ink,
+        ),
+        headerDecoration: const pw.BoxDecoration(color: _blush),
+        headerPadding: const pw.EdgeInsets.symmetric(
+          horizontal: 6,
+          vertical: 5,
+        ),
+        headerAlignments: alignments,
+        cellStyle: pw.TextStyle(fontSize: fontSize, color: _ink),
+        cellPadding: const pw.EdgeInsets.symmetric(
+          horizontal: 6,
+          vertical: 4,
+        ),
+        cellAlignments: alignments,
+        rowDecoration: const pw.BoxDecoration(color: _card),
+        oddRowDecoration: const pw.BoxDecoration(color: _tableAlt),
+        border: const pw.TableBorder(
+          horizontalInside: pw.BorderSide(color: _hairline, width: 0.5),
         ),
       );
 
   // ── Summary ──────────────────────────────────────────────────────────────────
 
-  static List<pw.Widget> _summarySection(ReportData data) {
-    final savings = data.savings;
-    return [
-      _sectionTitle('Period Summary'),
-      pw.SizedBox(height: 4),
-      pw.Row(
-        children: [
-          _kpiBox('Total Income', formatRupiah(data.income), _incomeColor),
-          pw.SizedBox(width: 6),
-          _kpiBox('Total Expenses', formatRupiah(data.expense), _expenseColor),
-          pw.SizedBox(width: 6),
-          _kpiBox(
-            'Net Savings',
-            formatRupiah(savings),
-            savings >= 0 ? _incomeColor : _expenseColor,
-          ),
-          pw.SizedBox(width: 6),
-          _kpiBox('Net Worth', formatRupiah(data.netWorth), _primary),
-        ],
-      ),
-    ];
-  }
-
-  static pw.Widget _kpiBox(String label, String value, PdfColor color) =>
-      pw.Expanded(
-        child: pw.Container(
-          padding: const pw.EdgeInsets.all(8),
-          decoration: pw.BoxDecoration(
-            border: pw.Border.all(color: color, width: 0.8),
-            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
-          ),
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Text(
-                label,
-                style:
-                    const pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
-              ),
-              pw.SizedBox(height: 3),
-              pw.Text(
-                value,
-                style: pw.TextStyle(
-                  fontSize: 9,
-                  fontWeight: pw.FontWeight.bold,
-                  color: color,
-                ),
-              ),
-            ],
-          ),
+  static List<pw.Widget> _summarySection(ReportData data) => [
+        _sectionTitle(
+          'Period summary',
+          'The headline figures from the first page, for the record.',
         ),
-      );
+        pw.Row(
+          children: [
+            _kpiTile('Income', data.income),
+            _kpiTile('Expenses', data.expense),
+            _kpiTile('Savings', data.savings),
+            _kpiTile('Net worth', data.netWorth, last: true),
+          ],
+        ),
+      ];
 
   // ── Categories ───────────────────────────────────────────────────────────────
 
@@ -1082,11 +1101,13 @@ class ReportGenerator {
     if (data.categories.isEmpty) return [];
     final total = data.categories.fold<int>(0, (s, c) => s + c.total);
     return [
-      _sectionTitle('Expense by Category'),
-      pw.SizedBox(height: 4),
-      pw.TableHelper.fromTextArray(
-        headers: ['Category', 'Amount', '% of Total'],
-        data: data.categories
+      _sectionTitle(
+        'Expense by category',
+        'Every category you spent in this period, largest first.',
+      ),
+      _dataTable(
+        headers: const ['Category', 'Amount', '% of total'],
+        rows: data.categories
             .map((c) => [
                   c.categoryName,
                   formatRupiah(c.total),
@@ -1095,23 +1116,12 @@ class ReportGenerator {
                       : '0%',
                 ])
             .toList(),
-        headerStyle: pw.TextStyle(
-          fontWeight: pw.FontWeight.bold,
-          fontSize: 9,
-          color: PdfColors.white,
-        ),
-        headerDecoration: const pw.BoxDecoration(color: _headerBg),
-        cellStyle: const pw.TextStyle(fontSize: 9),
-        cellAlignments: const {
+        alignments: const {
           0: pw.Alignment.centerLeft,
           1: pw.Alignment.centerRight,
-          2: pw.Alignment.center,
+          2: pw.Alignment.centerRight,
         },
-        rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-        oddRowDecoration: const pw.BoxDecoration(color: _altRow),
-        border: const pw.TableBorder(
-          horizontalInside: pw.BorderSide(color: PdfColors.grey300, width: 0.5),
-        ),
+        fontSize: 9,
       ),
     ];
   }
@@ -1121,15 +1131,14 @@ class ReportGenerator {
   static List<pw.Widget> _transactionsSection(ReportData data) {
     if (data.transactions.isEmpty) return [];
     final truncated = data.transactions.take(100).toList();
-    final titleSuffix = data.transactions.length > 100
-        ? ' (first 100 of ${data.transactions.length})'
-        : '';
+    final subtitle = data.transactions.length > 100
+        ? 'The first 100 of ${data.transactions.length} entries this period.'
+        : 'Every entry recorded this period.';
     return [
-      _sectionTitle('Transactions$titleSuffix'),
-      pw.SizedBox(height: 4),
-      pw.TableHelper.fromTextArray(
-        headers: ['Date', 'Type', 'Category', 'Description', 'Amount (Rp)'],
-        data: truncated
+      _sectionTitle('Transactions', subtitle),
+      _dataTable(
+        headers: const ['Date', 'Type', 'Category', 'Description', 'Amount'],
+        rows: truncated
             .map((t) => [
                   _shortDate(t.transactionDate),
                   _typeLabel(t.type),
@@ -1142,25 +1151,14 @@ class ReportGenerator {
                   formatRupiah(t.amount),
                 ])
             .toList(),
-        headerStyle: pw.TextStyle(
-          fontWeight: pw.FontWeight.bold,
-          fontSize: 8,
-          color: PdfColors.white,
-        ),
-        headerDecoration: const pw.BoxDecoration(color: _headerBg),
-        cellStyle: const pw.TextStyle(fontSize: 8),
-        cellAlignments: const {
-          0: pw.Alignment.center,
-          1: pw.Alignment.center,
+        alignments: const {
+          0: pw.Alignment.centerLeft,
+          1: pw.Alignment.centerLeft,
           2: pw.Alignment.centerLeft,
           3: pw.Alignment.centerLeft,
           4: pw.Alignment.centerRight,
         },
-        rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-        oddRowDecoration: const pw.BoxDecoration(color: _altRow),
-        border: const pw.TableBorder(
-          horizontalInside: pw.BorderSide(color: PdfColors.grey300, width: 0.5),
-        ),
+        fontSize: 8,
       ),
     ];
   }
@@ -1170,17 +1168,19 @@ class ReportGenerator {
   static List<pw.Widget> _investmentsSection(ReportData data) {
     if (data.instruments.isEmpty) return [];
     return [
-      _sectionTitle('Investment Portfolio'),
-      pw.SizedBox(height: 4),
-      pw.TableHelper.fromTextArray(
-        headers: [
+      _sectionTitle(
+        'Investment portfolio',
+        'What you have put in and taken out of each instrument.',
+      ),
+      _dataTable(
+        headers: const [
           'Instrument',
           'Type',
           'Contributions',
           'Withdrawals',
-          'Net Invested',
+          'Net invested',
         ],
-        data: data.instruments
+        rows: data.instruments
             .map((i) => [
                   i.investmentName,
                   i.investmentType,
@@ -1189,25 +1189,14 @@ class ReportGenerator {
                   formatRupiah(i.investedAmount),
                 ])
             .toList(),
-        headerStyle: pw.TextStyle(
-          fontWeight: pw.FontWeight.bold,
-          fontSize: 9,
-          color: PdfColors.white,
-        ),
-        headerDecoration: const pw.BoxDecoration(color: _headerBg),
-        cellStyle: const pw.TextStyle(fontSize: 9),
-        cellAlignments: const {
+        alignments: const {
           0: pw.Alignment.centerLeft,
-          1: pw.Alignment.center,
+          1: pw.Alignment.centerLeft,
           2: pw.Alignment.centerRight,
           3: pw.Alignment.centerRight,
           4: pw.Alignment.centerRight,
         },
-        rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-        oddRowDecoration: const pw.BoxDecoration(color: _altRow),
-        border: const pw.TableBorder(
-          horizontalInside: pw.BorderSide(color: PdfColors.grey300, width: 0.5),
-        ),
+        fontSize: 9,
       ),
     ];
   }
@@ -1217,11 +1206,14 @@ class ReportGenerator {
   static List<pw.Widget> _goalsSection(ReportData data) {
     if (data.goals.isEmpty) return [];
     return [
-      _sectionTitle('Goal Progress'),
-      pw.SizedBox(height: 4),
-      pw.TableHelper.fromTextArray(
-        headers: ['Goal', 'Target', 'Saved', 'Progress', 'Status'],
-        data: data.goals
+      _sectionTitle(
+        'Goal progress',
+        'Goal amounts reflect your recorded progress; they are not added to '
+            'net worth.',
+      ),
+      _dataTable(
+        headers: const ['Goal', 'Target', 'Saved', 'Progress', 'Status'],
+        rows: data.goals
             .map((g) => [
                   g.goalName,
                   formatRupiah(g.targetAmount),
@@ -1230,25 +1222,14 @@ class ReportGenerator {
                   _statusLabel(g.status),
                 ])
             .toList(),
-        headerStyle: pw.TextStyle(
-          fontWeight: pw.FontWeight.bold,
-          fontSize: 9,
-          color: PdfColors.white,
-        ),
-        headerDecoration: const pw.BoxDecoration(color: _headerBg),
-        cellStyle: const pw.TextStyle(fontSize: 9),
-        cellAlignments: const {
+        alignments: const {
           0: pw.Alignment.centerLeft,
           1: pw.Alignment.centerRight,
           2: pw.Alignment.centerRight,
-          3: pw.Alignment.center,
-          4: pw.Alignment.center,
+          3: pw.Alignment.centerRight,
+          4: pw.Alignment.centerLeft,
         },
-        rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-        oddRowDecoration: const pw.BoxDecoration(color: _altRow),
-        border: const pw.TableBorder(
-          horizontalInside: pw.BorderSide(color: PdfColors.grey300, width: 0.5),
-        ),
+        fontSize: 9,
       ),
     ];
   }
@@ -1258,10 +1239,13 @@ class ReportGenerator {
   static List<pw.Widget> _budgetsSection(ReportData data) {
     if (data.budgets.isEmpty) return [];
     return [
-      _sectionTitle('Budget vs Actual'),
-      pw.SizedBox(height: 4),
-      pw.TableHelper.fromTextArray(
-        headers: [
+      _sectionTitle(
+        'Budget vs actual',
+        'What you planned to spend against what you did. A negative figure '
+            'under "Remaining" is an overspend.',
+      ),
+      _dataTable(
+        headers: const [
           'Budget',
           'Category',
           'Period',
@@ -1270,7 +1254,7 @@ class ReportGenerator {
           'Remaining',
           '%',
         ],
-        data: data.budgets
+        rows: data.budgets
             .map((b) => [
                   b.name,
                   b.categoryName ?? '—',
@@ -1283,27 +1267,16 @@ class ReportGenerator {
                   '${(b.progressRatio * 100).toStringAsFixed(1)}%',
                 ])
             .toList(),
-        headerStyle: pw.TextStyle(
-          fontWeight: pw.FontWeight.bold,
-          fontSize: 8,
-          color: PdfColors.white,
-        ),
-        headerDecoration: const pw.BoxDecoration(color: _headerBg),
-        cellStyle: const pw.TextStyle(fontSize: 8),
-        cellAlignments: const {
+        alignments: const {
           0: pw.Alignment.centerLeft,
           1: pw.Alignment.centerLeft,
-          2: pw.Alignment.center,
+          2: pw.Alignment.centerLeft,
           3: pw.Alignment.centerRight,
           4: pw.Alignment.centerRight,
           5: pw.Alignment.centerRight,
-          6: pw.Alignment.center,
+          6: pw.Alignment.centerRight,
         },
-        rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-        oddRowDecoration: const pw.BoxDecoration(color: _altRow),
-        border: const pw.TableBorder(
-          horizontalInside: pw.BorderSide(color: PdfColors.grey300, width: 0.5),
-        ),
+        fontSize: 8,
       ),
     ];
   }
