@@ -88,6 +88,49 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
     return row.read<int>('total');
   }
 
+  /// Where a period's (or a year's) money came from and went to, grouped by
+  /// transaction type and then by category, largest first.
+  ///
+  /// Exactly one of [periodCode] / [year] should be given. Investment moves
+  /// have no category, so they are labelled by their instrument instead —
+  /// "Reksa Dana" says more than a blank cell.
+  Future<List<FlowBreakdownRow>> getFlowBreakdown({
+    String? periodCode,
+    int? year,
+  }) async {
+    final where = periodCode != null
+        ? 't.period_code = ?'
+        : "CAST(('20' || SUBSTR(t.period_code, 5, 2)) AS INTEGER) = ?";
+    final arg = periodCode != null ? Variable(periodCode) : Variable(year);
+
+    final rows = await db.customSelect(
+      '''
+      SELECT t.type AS type,
+             COALESCE(c.name, i.investment_name, '(uncategorised)') AS label,
+             SUM(t.amount) AS total,
+             COUNT(*) AS n
+      FROM transactions t
+      LEFT JOIN categories c ON c.category_id = t.category_id
+      LEFT JOIN investment_records r ON r.transaction_id = t.transaction_id
+      LEFT JOIN investments i ON i.investment_id = r.investment_id
+      WHERE $where
+      GROUP BY t.type, label
+      ORDER BY total DESC
+      ''',
+      variables: [arg],
+    ).get();
+
+    return [
+      for (final r in rows)
+        FlowBreakdownRow(
+          type: r.read<String>('type'),
+          categoryName: r.read<String>('label'),
+          total: r.read<int>('total'),
+          count: r.read<int>('n'),
+        ),
+    ];
+  }
+
   /// Total income within a date range (for cash balance formula).
   Future<int> getTotalByTypeBetweenDates(
     String type,

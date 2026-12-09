@@ -317,6 +317,173 @@ final class RecurringRulesProvider extends $FunctionalProvider<
 
 String _$recurringRulesHash() => r'4a6d92d1a79c637d30e1bcaf9e46cdd901999647';
 
+/// What the income / expense cards are made of, for the breakdown sheet.
+
+@ProviderFor(flowBreakdown)
+const flowBreakdownProvider = FlowBreakdownFamily._();
+
+/// What the income / expense cards are made of, for the breakdown sheet.
+
+final class FlowBreakdownProvider extends $FunctionalProvider<
+        AsyncValue<List<FlowBreakdownRow>>,
+        List<FlowBreakdownRow>,
+        FutureOr<List<FlowBreakdownRow>>>
+    with
+        $FutureModifier<List<FlowBreakdownRow>>,
+        $FutureProvider<List<FlowBreakdownRow>> {
+  /// What the income / expense cards are made of, for the breakdown sheet.
+  const FlowBreakdownProvider._(
+      {required FlowBreakdownFamily super.from, required String super.argument})
+      : super(
+          retry: null,
+          name: r'flowBreakdownProvider',
+          isAutoDispose: true,
+          dependencies: null,
+          $allTransitiveDependencies: null,
+        );
+
+  @override
+  String debugGetCreateSourceHash() => _$flowBreakdownHash();
+
+  @override
+  String toString() {
+    return r'flowBreakdownProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<List<FlowBreakdownRow>> $createElement(
+          $ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<FlowBreakdownRow>> create(Ref ref) {
+    final argument = this.argument as String;
+    return flowBreakdown(
+      ref,
+      argument,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is FlowBreakdownProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$flowBreakdownHash() => r'e25f090995d1f1a4d1ac91d36636495cd04df557';
+
+/// What the income / expense cards are made of, for the breakdown sheet.
+
+final class FlowBreakdownFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<List<FlowBreakdownRow>>, String> {
+  const FlowBreakdownFamily._()
+      : super(
+          retry: null,
+          name: r'flowBreakdownProvider',
+          dependencies: null,
+          $allTransitiveDependencies: null,
+          isAutoDispose: true,
+        );
+
+  /// What the income / expense cards are made of, for the breakdown sheet.
+
+  FlowBreakdownProvider call(
+    String periodCode,
+  ) =>
+      FlowBreakdownProvider._(argument: periodCode, from: this);
+
+  @override
+  String toString() => r'flowBreakdownProvider';
+}
+
+@ProviderFor(flowBreakdownForYear)
+const flowBreakdownForYearProvider = FlowBreakdownForYearFamily._();
+
+final class FlowBreakdownForYearProvider extends $FunctionalProvider<
+        AsyncValue<List<FlowBreakdownRow>>,
+        List<FlowBreakdownRow>,
+        FutureOr<List<FlowBreakdownRow>>>
+    with
+        $FutureModifier<List<FlowBreakdownRow>>,
+        $FutureProvider<List<FlowBreakdownRow>> {
+  const FlowBreakdownForYearProvider._(
+      {required FlowBreakdownForYearFamily super.from,
+      required int super.argument})
+      : super(
+          retry: null,
+          name: r'flowBreakdownForYearProvider',
+          isAutoDispose: true,
+          dependencies: null,
+          $allTransitiveDependencies: null,
+        );
+
+  @override
+  String debugGetCreateSourceHash() => _$flowBreakdownForYearHash();
+
+  @override
+  String toString() {
+    return r'flowBreakdownForYearProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<List<FlowBreakdownRow>> $createElement(
+          $ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<FlowBreakdownRow>> create(Ref ref) {
+    final argument = this.argument as int;
+    return flowBreakdownForYear(
+      ref,
+      argument,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is FlowBreakdownForYearProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$flowBreakdownForYearHash() =>
+    r'32780508d18cad9e4679670666f92a097979156f';
+
+final class FlowBreakdownForYearFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<List<FlowBreakdownRow>>, int> {
+  const FlowBreakdownForYearFamily._()
+      : super(
+          retry: null,
+          name: r'flowBreakdownForYearProvider',
+          dependencies: null,
+          $allTransitiveDependencies: null,
+          isAutoDispose: true,
+        );
+
+  FlowBreakdownForYearProvider call(
+    int year,
+  ) =>
+      FlowBreakdownForYearProvider._(argument: year, from: this);
+
+  @override
+  String toString() => r'flowBreakdownForYearProvider';
+}
+
 @ProviderFor(transactionKpis)
 const transactionKpisProvider = TransactionKpisFamily._();
 

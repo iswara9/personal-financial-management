@@ -32,6 +32,27 @@ class CategoryExpense {
   });
 }
 
+/// One line of the income / expense breakdown: how much of a KPI card's
+/// figure came from a given category of a given transaction type, and over how
+/// many entries.
+///
+/// [type] is the raw transaction type, so the sheet can group INCOME apart
+/// from INVESTMENT_WITHDRAWAL — both count as money coming in, but only the
+/// first is what the list's "Income" filter shows.
+class FlowBreakdownRow {
+  final String type;
+  final String categoryName;
+  final int total;
+  final int count;
+
+  const FlowBreakdownRow({
+    required this.type,
+    required this.categoryName,
+    required this.total,
+    required this.count,
+  });
+}
+
 class CategoryTotal {
   final String categoryId;
   final int total;

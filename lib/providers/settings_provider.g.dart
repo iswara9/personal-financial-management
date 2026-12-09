@@ -41,4 +41,4 @@ final class AppSettingsProvider extends $FunctionalProvider<
   }
 }
 
-String _$appSettingsHash() => r'6c88c21d3ad8410d127dd4cf2dad98e642181789';
+String _$appSettingsHash() => r'c7735b914bfd49f4707647ed44bcc9decfaa86e1';

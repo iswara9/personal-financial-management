@@ -48,6 +48,22 @@ Future<List<RecurringRuleItem>> recurringRules(
   return db.transactionDao.getAllRecurringRuleItems();
 }
 
+/// What the income / expense cards are made of, for the breakdown sheet.
+@riverpod
+Future<List<FlowBreakdownRow>> flowBreakdown(
+  Ref ref,
+  String periodCode,
+) async {
+  final db = ref.watch(databaseProvider);
+  return db.transactionDao.getFlowBreakdown(periodCode: periodCode);
+}
+
+@riverpod
+Future<List<FlowBreakdownRow>> flowBreakdownForYear(Ref ref, int year) async {
+  final db = ref.watch(databaseProvider);
+  return db.transactionDao.getFlowBreakdown(year: year);
+}
+
 @riverpod
 Future<TransactionKpisData> transactionKpis(
   Ref ref,
