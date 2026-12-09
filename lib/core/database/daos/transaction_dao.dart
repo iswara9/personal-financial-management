@@ -61,6 +61,20 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
   }
 
   /// SUM of amounts for a given period and transaction type. Returns 0 if none.
+  /// How many transactions fall strictly before [isoDate].
+  ///
+  /// Net worth only counts cash movements from the opening balance date
+  /// onward, so moving that date forward silently drops everything before it.
+  /// This is what lets a caller name the number instead of leaving the user to
+  /// notice their net worth changed.
+  Future<int> countBefore(String isoDate) async {
+    final row = await db.customSelect(
+      'SELECT COUNT(*) AS n FROM transactions WHERE transaction_date < ?',
+      variables: [Variable(isoDate)],
+    ).getSingle();
+    return row.read<int>('n');
+  }
+
   Future<int> getTotalByTypeForPeriod(
     String periodCode,
     String type,

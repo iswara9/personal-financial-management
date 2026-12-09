@@ -14,6 +14,8 @@ import '../../core/utils/period_calculator.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../budget/budget_providers.dart';
+import 'opening_balance_sheet.dart';
+import 'sheet_cells.dart';
 import '../transactions/transaction_providers.dart';
 
 const _uuid = Uuid();
@@ -21,13 +23,21 @@ const _uuid = Uuid();
 // ── Template type enum ────────────────────────────────────────────────────────
 
 enum _TemplateType {
-  transactions('Transactions', 'finlife_transactions_template.xlsx'),
-  investments('Investments', 'finlife_investments_template.xlsx'),
-  goals('Goals', 'finlife_goals_template.xlsx');
+  openingBalances(
+    'Opening Balances',
+    'finlife_opening_balances_template.xlsx',
+    'Opening',
+  ),
+  transactions('Transactions', 'finlife_transactions_template.xlsx', 'Transactions'),
+  investments('Investments', 'finlife_investments_template.xlsx', 'Investments'),
+  goals('Goals', 'finlife_goals_template.xlsx', 'Goals');
 
   final String label;
   final String fileName;
-  const _TemplateType(this.label, this.fileName);
+
+  /// Shorter label for the segmented button — four full labels overflow a phone.
+  final String shortLabel;
+  const _TemplateType(this.label, this.fileName, this.shortLabel);
 }
 
 // ── Row models ────────────────────────────────────────────────────────────────
@@ -102,6 +112,19 @@ class _InvRow {
   });
 }
 
+/// The single row of the "Opening Cash" sheet: the cash on hand at the moment
+/// tracking begins. Unlike every other import this is not a record but a
+/// setting, so importing it *overwrites* what is there rather than adding to it.
+class _OpeningCashRow {
+  final int rowNumber;
+  final String? rawDate;
+  final int? amount;
+  String? _error;
+  bool get isValid => _error == null;
+  String? get error => _error;
+  _OpeningCashRow({required this.rowNumber, this.rawDate, this.amount});
+}
+
 class _GoalRow {
   final int rowNumber;
   final String? goalName;
@@ -155,8 +178,24 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
   List<_InvRow> _invRows = [];
   List<_GoalRow> _goalRows = [];
 
+  /// Opening-balance import only. [_openingCash] is the parsed cash row (null
+  /// when the sheet has none — importing only holdings is allowed), and the
+  /// `_obBefore*` fields are the settings as they stood at parse time, so the
+  /// confirm dialog can show what the import is about to replace.
+  _OpeningCashRow? _openingCash;
+  int _obBeforeBalance = 0;
+  String _obBeforeDate = '';
+
+  /// How many existing transactions fall before the new opening balance date.
+  /// Moving the date forward silently drops them out of net worth, so the
+  /// confirm dialog names the number instead of leaving it to be discovered.
+  int _txBeforeNewObDate = 0;
+
   int get _validCount {
     switch (_templateType) {
+      case _TemplateType.openingBalances:
+        return _invRows.where((r) => r.isValid).length +
+            ((_openingCash?.isValid ?? false) ? 1 : 0);
       case _TemplateType.transactions:
         return _txRows.where((r) => r.isValid).length;
       case _TemplateType.investments:
@@ -168,6 +207,9 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
 
   int get _errorCount {
     switch (_templateType) {
+      case _TemplateType.openingBalances:
+        return _invRows.where((r) => !r.isValid).length +
+            (_openingCash != null && !_openingCash!.isValid ? 1 : 0);
       case _TemplateType.transactions:
         return _txRows.where((r) => !r.isValid).length;
       case _TemplateType.investments:
@@ -184,6 +226,8 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       _txRows = [];
       _invRows = [];
       _goalRows = [];
+      _openingCash = null;
+      _txBeforeNewObDate = 0;
     });
   }
 
@@ -196,6 +240,8 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       late Uint8List bytes;
 
       switch (_templateType) {
+        case _TemplateType.openingBalances:
+          bytes = await _buildOpeningTemplate(db);
         case _TemplateType.transactions:
           bytes = await _buildTxTemplate(db);
         case _TemplateType.investments:
@@ -226,13 +272,34 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     }
   }
 
+  /// Day zero, in one file: the cash you held and the holdings you already
+  /// owned when you started tracking. The workbook itself is built in
+  /// opening_balance_sheet.dart, where it is covered by tests.
+  Future<Uint8List> _buildOpeningTemplate(dynamic db) async {
+    final instrRows = await db.customSelect(
+      'SELECT investment_name, investment_type FROM investments ORDER BY investment_name',
+    ).get();
+    final goalRows = await db.customSelect(
+      "SELECT goal_name FROM goals WHERE status = 'IN_PROGRESS' ORDER BY goal_name",
+    ).get();
+
+    return buildOpeningBalancesWorkbook(
+      instruments: [
+        for (final r in instrRows)
+          (r.read<String>('investment_name'), r.read<String>('investment_type')),
+      ],
+      activeGoals: [
+        for (final r in goalRows) r.read<String>('goal_name'),
+      ],
+    );
+  }
+
   Future<Uint8List> _buildTxTemplate(dynamic db) async {
     final catRows = await db.customSelect(
       'SELECT name, type FROM categories WHERE is_active = 1 ORDER BY type, name',
     ).get();
 
     final excel = Excel.createExcel();
-    excel.delete('Sheet1');
     final tx = excel['Transactions'];
 
     final headers = [
@@ -292,6 +359,10 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       setCell(ref_, 7, i + 1, goalDbRows[i].read<String>('goal_name'));
     }
 
+    // Deleted last — deleting the only sheet is refused, so doing this before
+    // the data sheets exist leaves a blank Sheet1 in the file.
+    excel.delete('Sheet1');
+
     return Uint8List.fromList(excel.encode()!);
   }
 
@@ -304,7 +375,6 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     ).get();
 
     final excel = Excel.createExcel();
-    excel.delete('Sheet1');
     final inv = excel['Investments'];
 
     final headers = ['date', 'record_type', 'instrument_name', 'instrument_type', 'amount', 'goal_name', 'notes'];
@@ -315,6 +385,10 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     }
     inv.appendRow([TextCellValue('2026-11-01'), TextCellValue('CONTRIBUTION'), TextCellValue('Reksa Dana XYZ'), TextCellValue('Mutual Fund'), TextCellValue(formatNumber(500000)), TextCellValue(''), TextCellValue('Monthly saving')]);
     inv.appendRow([TextCellValue('2026-11-01'), TextCellValue('WITHDRAWAL'), TextCellValue('Reksa Dana XYZ'), TextCellValue(''), TextCellValue(formatNumber(100000)), TextCellValue(''), TextCellValue('Partial withdrawal')]);
+    // A holding you already owned. No cash leaves your account, so no
+    // transaction is written. For a whole starting portfolio use the Opening
+    // Balances template instead, which sets the cash side at the same time.
+    inv.appendRow([TextCellValue('2026-01-01'), TextCellValue('OPENING_BALANCE'), TextCellValue('Logam Mulia 24k'), TextCellValue('Gold'), TextCellValue(formatNumber(8500000)), TextCellValue(''), TextCellValue('Held before tracking started')]);
 
     final ref_ = excel['Reference'];
     void setCell(Sheet s, int col, int row, String value, {bool bold = false}) {
@@ -349,12 +423,15 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       setCell(ref_, 7, gRow++, r.read<String>('goal_name'));
     }
 
+    // Deleted last — deleting the only sheet is refused, so doing this before
+    // the data sheets exist leaves a blank Sheet1 in the file.
+    excel.delete('Sheet1');
+
     return Uint8List.fromList(excel.encode()!);
   }
 
   Future<Uint8List> _buildGoalTemplate() async {
     final excel = Excel.createExcel();
-    excel.delete('Sheet1');
     final goals = excel['Goals'];
 
     final headers = ['goal_name', 'target_amount', 'start_date', 'target_date', 'goal_category', 'notes'];
@@ -380,6 +457,10 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     setCell(ref_, 0, 4, 'target_date: YYYY-MM-DD (optional)');
     setCell(ref_, 0, 5, 'goal_category: optional label');
     setCell(ref_, 0, 6, 'notes: optional');
+
+    // Deleted last — deleting the only sheet is refused, so doing this before
+    // the data sheets exist leaves a blank Sheet1 in the file.
+    excel.delete('Sheet1');
 
     return Uint8List.fromList(excel.encode()!);
   }
@@ -409,8 +490,21 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       List<_TxRow> txRows = [];
       List<_InvRow> invRows = [];
       List<_GoalRow> goalRows = [];
+      _OpeningCashRow? cashRow;
+      var txBefore = 0;
 
       switch (_templateType) {
+        case _TemplateType.openingBalances:
+          cashRow = _parseOpeningCash(bytes);
+          invRows = await _parseOpeningInvRows(
+            bytes,
+            db,
+            settings.cutoffDay,
+            fallbackDate: (cashRow?.isValid ?? false) ? cashRow!.rawDate : null,
+          );
+          if (cashRow != null && cashRow.isValid) {
+            txBefore = await db.transactionDao.countBefore(cashRow.rawDate!);
+          }
         case _TemplateType.transactions:
           txRows = await _parseTxRows(bytes, db, settings.cutoffDay);
         case _TemplateType.investments:
@@ -424,6 +518,10 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
         _txRows = txRows;
         _invRows = invRows;
         _goalRows = goalRows;
+        _openingCash = cashRow;
+        _obBeforeBalance = settings.openingCashBalance;
+        _obBeforeDate = settings.openingBalanceDate;
+        _txBeforeNewObDate = txBefore;
         _parsed = true;
       });
     } catch (e) {
@@ -435,6 +533,82 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     } finally {
       if (mounted) setState(() => _isWorking = false);
     }
+  }
+
+  // ── Opening balance parsing ───────────────────────────────────────────────
+  // The sheet rules live in opening_balance_sheet.dart so they can be tested
+  // against real .xlsx bytes. These methods only map the results onto the row
+  // models the preview and the writers already use.
+
+  _OpeningCashRow? _parseOpeningCash(Uint8List bytes) {
+    final entry = parseOpeningCashSheet(bytes);
+    if (entry == null) return null;
+    final row = _OpeningCashRow(
+      rowNumber: entry.rowNumber,
+      rawDate: entry.date,
+      amount: entry.amount,
+    );
+    row._error = entry.error;
+    return row;
+  }
+
+  /// Maps onto [_InvRow] with `record_type` forced to OPENING_BALANCE, so the
+  /// proven investment write path handles these rows unchanged.
+  Future<List<_InvRow>> _parseOpeningInvRows(
+    Uint8List bytes,
+    dynamic db,
+    int cutoffDay, {
+    String? fallbackDate,
+  }) async {
+    final instrDbRows = await db.customSelect(
+      'SELECT investment_id, investment_name FROM investments',
+    ).get();
+    final instrMap = <String, String>{
+      for (final r in instrDbRows)
+        r.read<String>('investment_name').toLowerCase():
+            r.read<String>('investment_id'),
+    };
+
+    final goalDbRows = await db.customSelect(
+      "SELECT goal_id, goal_name FROM goals WHERE status = 'IN_PROGRESS'",
+    ).get();
+    final goalMap = <String, String>{
+      for (final r in goalDbRows)
+        r.read<String>('goal_name').toLowerCase(): r.read<String>('goal_id'),
+    };
+
+    final entries = parseOpeningInvestmentSheet(
+      bytes,
+      existingInstrumentNames: instrMap.keys.toSet(),
+      alreadyOpened:
+          await db.investmentDao.getInstrumentNamesWithOpeningBalance(),
+      activeGoals: goalMap,
+      fallbackDate: fallbackDate,
+    );
+
+    final rows = <_InvRow>[];
+    for (final e in entries) {
+      final row = _InvRow(
+        rowNumber: e.rowNumber,
+        rawDate: e.date,
+        recordType: 'OPENING_BALANCE',
+        instrumentName: e.instrumentName,
+        instrumentType: e.instrumentType,
+        amount: e.amount,
+        goalName: e.goalName,
+        notes: e.notes,
+      );
+      row._error = e.error;
+      row.goalId = e.goalId;
+      row.instrumentWillBeCreated = e.instrumentWillBeCreated;
+      if (e.isValid) {
+        row.instrumentId = instrMap[e.instrumentName!.toLowerCase()];
+        row.periodCode =
+            financialPeriodCode(DateTime.parse(e.date!), cutoffDay);
+      }
+      rows.add(row);
+    }
+    return rows;
   }
 
   // ── Transaction parsing ───────────────────────────────────────────────────
@@ -493,7 +667,7 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
 
     for (var i = 1; i < sheet.rows.length; i++) {
       final r = sheet.rows[i];
-      if (r.every((c) => c?.value == null)) continue;
+      if (sheetRowIsBlank(r)) continue;
 
       final row = _TxRow(
         rowNumber: i + 1,
@@ -607,7 +781,7 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
 
     for (var i = 1; i < sheet.rows.length; i++) {
       final r = sheet.rows[i];
-      if (r.every((c) => c?.value == null)) continue;
+      if (sheetRowIsBlank(r)) continue;
 
       final row = _InvRow(
         rowNumber: i + 1,
@@ -625,7 +799,9 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
         row._error = 'Invalid date "${row.rawDate ?? ''}"'; continue;
       }
       if (row.recordType == null || !validRecordTypes.contains(row.recordType)) {
-        row._error = 'record_type must be CONTRIBUTION or WITHDRAWAL'; continue;
+        row._error =
+            'record_type must be CONTRIBUTION, WITHDRAWAL or OPENING_BALANCE';
+        continue;
       }
       if (row.amount == null || row.amount! <= 0) {
         row._error = 'Amount must be a positive number'; continue;
@@ -673,7 +849,7 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
 
     for (var i = 1; i < sheet.rows.length; i++) {
       final r = sheet.rows[i];
-      if (r.every((c) => c?.value == null)) continue;
+      if (sheetRowIsBlank(r)) continue;
 
       final row = _GoalRow(
         rowNumber: i + 1,
@@ -708,14 +884,18 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     if (_validCount == 0) return;
     final count = _validCount;
 
+    final isOpening = _templateType == _TemplateType.openingBalances;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Import'),
-        content: Text(
-          'Import $count ${_templateType.label.toLowerCase()} record${count == 1 ? '' : 's'}?'
-          '${_errorCount > 0 ? '\n\n$_errorCount row${_errorCount == 1 ? '' : 's'} with errors will be skipped.' : ''}',
-        ),
+        title: Text(isOpening ? 'Set Opening Balances' : 'Confirm Import'),
+        content: isOpening
+            ? _openingConfirmContent(ctx)
+            : Text(
+                'Import $count ${_templateType.label.toLowerCase()} record${count == 1 ? '' : 's'}?'
+                '${_errorCount > 0 ? '\n\n$_errorCount row${_errorCount == 1 ? '' : 's'} with errors will be skipped.' : ''}',
+              ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Import')),
@@ -732,6 +912,8 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       final now = DateTime.now().toIso8601String();
 
       switch (_templateType) {
+        case _TemplateType.openingBalances:
+          await _importOpeningBalances(db, settings.cutoffDay, now);
         case _TemplateType.transactions:
           await _importTransactions(db, settings.cutoffDay, now);
         case _TemplateType.investments:
@@ -769,6 +951,83 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     } finally {
       if (mounted) setState(() => _isWorking = false);
     }
+  }
+
+  /// The opening-balance confirmation. Every other import only adds rows, so a
+  /// count is enough; this one *replaces* a setting that every net-worth figure
+  /// in the app is computed from, so it shows the before and after explicitly
+  /// rather than asking the user to trust a number they cannot see.
+  Widget _openingConfirmContent(BuildContext ctx) {
+    final theme = Theme.of(ctx);
+    final cash = _openingCash;
+    final invs = _invRows.where((r) => r.isValid).toList();
+    final invTotal = invs.fold<int>(0, (sum, r) => sum + r.amount!);
+    final hasCash = cash != null && cash.isValid;
+
+    final children = <Widget>[];
+
+    if (hasCash) {
+      children.add(_DiffRow(
+        label: 'Opening cash balance',
+        before: formatRupiah(_obBeforeBalance),
+        after: formatRupiah(cash.amount!),
+      ));
+      children.add(_DiffRow(
+        label: 'Opening balance date',
+        before: _obBeforeDate.isEmpty
+            ? '—'
+            : formatTableDate(fromIsoDate(_obBeforeDate)),
+        after: formatTableDate(fromIsoDate(cash.rawDate!)),
+      ));
+    }
+
+    if (invs.isNotEmpty) {
+      children.add(_DiffRow(
+        label: 'Opening investments',
+        before: 'none added',
+        after: '${invs.length} holding${invs.length == 1 ? '' : 's'} · '
+            '${formatRupiah(invTotal)}',
+      ));
+    }
+
+    // Moving the date forward excludes everything dated before it from net
+    // worth. Name the count — the manual form warns about this, a bulk import
+    // would otherwise not.
+    final movesForward = hasCash &&
+        _obBeforeDate.isNotEmpty &&
+        cash.rawDate!.compareTo(_obBeforeDate) > 0;
+    if (movesForward && _txBeforeNewObDate > 0) {
+      children.add(const SizedBox(height: 12));
+      children.add(_WarnBox(
+        text: '$_txBeforeNewObDate existing transaction'
+            '${_txBeforeNewObDate == 1 ? '' : 's'} dated before '
+            'the new opening balance date will stop counting toward net worth.',
+      ));
+    }
+
+    if (_errorCount > 0) {
+      children.add(const SizedBox(height: 12));
+      children.add(Text(
+        '$_errorCount row${_errorCount == 1 ? '' : 's'} with errors will be skipped.',
+        style: theme.textTheme.bodySmall,
+      ));
+    }
+
+    children.add(const SizedBox(height: 12));
+    children.add(Text(
+      'The cash balance replaces the current setting. The holdings are added.',
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+      ),
+    ));
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: children,
+      ),
+    );
   }
 
   /// Returns the group key used to merge investment split rows into one transaction.
@@ -1001,6 +1260,25 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
     }
   }
 
+  /// Writes the cash setting first, then the holdings through the ordinary
+  /// investment path — those rows already carry `record_type` OPENING_BALANCE,
+  /// so [_importInvestments] books them with no cash transaction.
+  Future<void> _importOpeningBalances(
+    dynamic db,
+    int cutoffDay,
+    String now,
+  ) async {
+    final cash = _openingCash;
+    if (cash != null && cash.isValid) {
+      await db.settingsDao.setOpeningCashBalance(cash.amount!);
+      await db.settingsDao.setOpeningBalanceDate(cash.rawDate!);
+      ref.invalidate(appSettingsProvider);
+    }
+    if (_invRows.any((r) => r.isValid)) {
+      await _importInvestments(db, cutoffDay, now);
+    }
+  }
+
   Future<void> _importGoals(dynamic db, String now) async {
     final valid = _goalRows.where((r) => r.isValid).toList();
     for (final row in valid) {
@@ -1013,46 +1291,32 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
   }
 
   // ── Cell readers ──────────────────────────────────────────────────────────
+  // Thin aliases over sheet_cells.dart, which the opening-balance sheet parser
+  // shares. Kept as statics so the call sites below read unchanged.
 
-  static String? _cellStr(List<Data?> row, int col) {
-    if (col >= row.length) return null;
-    final v = row[col]?.value;
-    return v?.toString();
-  }
-
-  static String? _nonEmpty(String? s) =>
-      (s == null || s.trim().isEmpty) ? null : s.trim();
-
-  static int? _cellInt(List<Data?> row, int col) {
-    if (col >= row.length) return null;
-    final v = row[col]?.value;
-    if (v == null) return null;
-    if (v is IntCellValue) return v.value;
-    if (v is DoubleCellValue) return v.value.round();
-    // Handle formatted numbers like "1.000.000" (dots as thousands separators)
-    final s = v.toString().replaceAll('.', '').split(',').first.trim();
-    return int.tryParse(s);
-  }
-
-  static String? _cellDate(List<Data?> row, int col) {
-    if (col >= row.length) return null;
-    final v = row[col]?.value;
-    if (v == null) return null;
-    if (v is DateCellValue) {
-      return '${v.year}-${v.month.toString().padLeft(2, '0')}-${v.day.toString().padLeft(2, '0')}';
-    }
-    if (v is DateTimeCellValue) {
-      return '${v.year}-${v.month.toString().padLeft(2, '0')}-${v.day.toString().padLeft(2, '0')}';
-    }
-    final s = v.toString().trim();
-    if (RegExp(r'^\d{4}-\d{2}-\d{2}').hasMatch(s)) return s.substring(0, 10);
-    return s;
-  }
+  static String? _cellStr(List<Data?> row, int col) => sheetStr(row, col);
+  static String? _nonEmpty(String? s) => sheetNonEmpty(s);
+  static int? _cellInt(List<Data?> row, int col) => sheetInt(row, col);
+  static String? _cellDate(List<Data?> row, int col) => sheetDate(row, col);
 
   // ── Build ─────────────────────────────────────────────────────────────────
 
   String? _newItemNote() {
     switch (_templateType) {
+      case _TemplateType.openingBalances:
+        final parts = <String>[];
+        if (_openingCash?.isValid ?? false) {
+          parts.add('opening cash balance will be set to '
+              '${formatRupiah(_openingCash!.amount!)}');
+        }
+        final newI =
+            _invRows.where((r) => r.isValid && r.instrumentWillBeCreated).length;
+        if (newI > 0) {
+          parts.add('$newI new instrument${newI == 1 ? '' : 's'} will be created');
+        }
+        if (parts.isEmpty) return null;
+        final joined = parts.join('; ');
+        return '${joined[0].toUpperCase()}${joined.substring(1)}.';
       case _TemplateType.transactions:
         final newCats = _txRows
             .where((r) => r.isValid && r.categoryWillBeCreated)
@@ -1094,6 +1358,14 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
 
   List<_ErrorRowData> _errorRows() {
     switch (_templateType) {
+      case _TemplateType.openingBalances:
+        return [
+          if (_openingCash != null && !_openingCash!.isValid)
+            _ErrorRowData(_openingCash!.rowNumber, _openingCash!.error!),
+          ..._invRows
+              .where((r) => !r.isValid)
+              .map((r) => _ErrorRowData(r.rowNumber, r.error!)),
+        ];
       case _TemplateType.transactions:
         return _txRows.where((r) => !r.isValid).map((r) => _ErrorRowData(r.rowNumber, r.error!)).toList();
       case _TemplateType.investments:
@@ -1105,6 +1377,38 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
 
   Widget _buildFieldGuide(ThemeData theme) {
     switch (_templateType) {
+      case _TemplateType.openingBalances:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Sheet "Opening Cash" — one row only',
+              style: theme.textTheme.labelLarge,
+            ),
+            const SizedBox(height: 6),
+            const _FieldRow(label: 'date', hint: 'YYYY-MM-DD — the day your records begin'),
+            const _FieldRow(label: 'amount', hint: 'Liquid cash only: bank, e-wallet, cash in hand. Not investments.'),
+            const SizedBox(height: 14),
+            Text(
+              'Sheet "Opening Investments" — one row per holding',
+              style: theme.textTheme.labelLarge,
+            ),
+            const SizedBox(height: 6),
+            const _FieldRow(label: 'date', hint: 'YYYY-MM-DD — blank falls back to the Opening Cash date'),
+            const _FieldRow(label: 'instrument_name', hint: 'Existing or new instrument name — created automatically if not found'),
+            const _FieldRow(label: 'instrument_type', hint: 'Only needed for new instruments: Mutual Fund · Gold · Deposit · Stock · Bond · Other'),
+            const _FieldRow(label: 'amount', hint: 'Value of the holding on that date, positive integer in IDR'),
+            const _FieldRow(label: 'goal_name', hint: 'Optional — link to an existing active goal'),
+            const _FieldRow(label: 'notes', hint: 'Optional'),
+            const SizedBox(height: 14),
+            const _WarnBox(
+              text: 'Do not list the same money in both sheets — a deposito '
+                  'entered as cash and as a holding counts twice toward net '
+                  'worth. Import this file once: a second import duplicates '
+                  'the holdings.',
+            ),
+          ],
+        );
       case _TemplateType.transactions:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1126,11 +1430,11 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: const [
             _FieldRow(label: 'date', hint: 'YYYY-MM-DD'),
-            _FieldRow(label: 'record_type', hint: 'CONTRIBUTION or WITHDRAWAL'),
+            _FieldRow(label: 'record_type', hint: 'CONTRIBUTION · WITHDRAWAL · OPENING_BALANCE (a holding you already owned — books no cash movement)'),
             _FieldRow(label: 'instrument_name', hint: 'Existing or new instrument name — created automatically if not found'),
             _FieldRow(label: 'instrument_type', hint: 'Only needed for new instruments: Mutual Fund · Gold · Deposit · Stock · Bond · Other'),
             _FieldRow(label: 'amount', hint: 'Positive integer in IDR'),
-            _FieldRow(label: 'goal_name', hint: 'Optional — link CONTRIBUTION to an existing active goal'),
+            _FieldRow(label: 'goal_name', hint: 'Optional — link a CONTRIBUTION or OPENING_BALANCE to an existing active goal'),
             _FieldRow(label: 'notes', hint: 'Optional'),
           ],
         );
@@ -1160,15 +1464,24 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 24, 16, 48),
               children: [
-                SegmentedButton<_TemplateType>(
-                  segments: _TemplateType.values
-                      .map((t) => ButtonSegment(value: t, label: Text(t.label)))
-                      .toList(),
-                  selected: {_templateType},
-                  onSelectionChanged: (s) {
-                    setState(() => _templateType = s.first);
-                    _resetParsed();
-                  },
+                // Four segments do not fit a phone's width, and a
+                // SegmentedButton does not wrap — it overflows. Let it take its
+                // natural size and scroll instead.
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SegmentedButton<_TemplateType>(
+                    segments: _TemplateType.values
+                        .map((t) => ButtonSegment(
+                              value: t,
+                              label: Text(t.shortLabel),
+                            ))
+                        .toList(),
+                    selected: {_templateType},
+                    onSelectionChanged: (s) {
+                      setState(() => _templateType = s.first);
+                      _resetParsed();
+                    },
+                  ),
                 ),
 
                 const SizedBox(height: 20),
@@ -1248,6 +1561,9 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
 
   String _step1Subtitle() {
     switch (_templateType) {
+      case _TemplateType.openingBalances:
+        return 'Get the .xlsx template for your starting point: cash on hand '
+            'and holdings you already owned.';
       case _TemplateType.transactions:
         return 'Get the .xlsx template pre-filled with your existing categories.';
       case _TemplateType.investments:
@@ -1259,6 +1575,91 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
 }
 
 // ── UI sub-widgets ────────────────────────────────────────────────────────────
+
+/// One "was → will be" line in the opening-balance confirmation.
+class _DiffRow extends StatelessWidget {
+  final String label;
+  final String before;
+  final String after;
+
+  const _DiffRow({
+    required this.label,
+    required this.before,
+    required this.after,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.55);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: theme.textTheme.labelMedium),
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  before,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: muted,
+                    decoration: TextDecoration.lineThrough,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Icon(Icons.arrow_forward, size: 13, color: muted),
+              ),
+              Flexible(
+                child: Text(
+                  after,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A bordered caution note. Used where an import can quietly change figures the
+/// user did not ask it to touch.
+class _WarnBox extends StatelessWidget {
+  final String text;
+
+  const _WarnBox({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.error.withValues(alpha: 0.4)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.warning_amber_rounded,
+              size: 16, color: theme.colorScheme.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: theme.textTheme.bodySmall),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _StepCard extends StatelessWidget {
   final String number;

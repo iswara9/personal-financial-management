@@ -94,6 +94,25 @@ class InvestmentDao extends DatabaseAccessor<AppDatabase> {
     return row?.read<int>('invested_amount') ?? 0;
   }
 
+  /// Lower-cased names of every instrument that already carries an
+  /// OPENING_BALANCE record.
+  ///
+  /// An opening balance states what a holding was worth before tracking began,
+  /// so it is entered once. Importing the same sheet twice would otherwise add
+  /// a second one and double that holding's contribution to net worth, with
+  /// nothing on screen to show why.
+  Future<Set<String>> getInstrumentNamesWithOpeningBalance() async {
+    final rows = await db.customSelect(
+      '''
+      SELECT DISTINCT LOWER(i.investment_name) AS name
+      FROM investment_records r
+      JOIN investments i ON i.investment_id = r.investment_id
+      WHERE r.record_type = 'OPENING_BALANCE'
+      ''',
+    ).get();
+    return {for (final r in rows) r.read<String>('name')};
+  }
+
   /// Total invested amount across all instruments as of [asOfDate] (ISO-8601).
   Future<int> getTotalInvestedAmountAsOf(String asOfDate) async {
     final row = await db.customSelect(
