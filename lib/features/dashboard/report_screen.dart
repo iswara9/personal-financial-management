@@ -7,10 +7,12 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/file_saver.dart';
 import '../../core/utils/period_calculator.dart';
 import '../../providers/database_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../budget/budget_providers.dart';
 import '../transactions/transaction_providers.dart';
 import 'dashboard_providers.dart';
 import 'report_generator.dart';
+import 'spending_allocation_providers.dart';
 
 String _fullDate(String isoDate) {
   const months = [
@@ -172,6 +174,10 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         dashboardGoalProgressProvider(includeCompleted: true).future,
       );
       final budgets = await ref.read(allBudgetProgressProvider.future);
+      final allocation = _isYearly
+          ? await ref.read(spendingAllocationForYearProvider(year).future)
+          : await ref.read(spendingAllocationProvider(pc!).future);
+      final settings = await ref.read(appSettingsProvider.future);
       final categoryNames = await ref.read(categoryNameMapProvider.future);
       final periods = await ref.read(availablePeriodsProvider.future);
 
@@ -237,6 +243,12 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         instruments: instruments,
         goals: goals,
         budgets: budgets,
+        allocation: allocation,
+        // The target bars only make sense when the user has opted into a
+        // target at all — same rule the dashboard uses.
+        allocationTarget: settings.showAllocationTarget
+            ? (settings.targetNeeds, settings.targetWants, settings.targetInvest)
+            : null,
       );
 
       final config = ReportConfig(
