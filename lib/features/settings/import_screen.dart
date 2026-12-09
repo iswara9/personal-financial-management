@@ -14,6 +14,7 @@ import '../../core/utils/period_calculator.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../budget/budget_providers.dart';
+import '../investments/investment_providers.dart';
 import 'import_sheets.dart';
 import 'sheet_cells.dart';
 import '../transactions/transaction_providers.dart';
@@ -573,6 +574,13 @@ class _ImportDataScreenState extends ConsumerState<ImportDataScreen> {
       ref.invalidate(transactionsForPeriodProvider);
       ref.invalidate(transactionKpisProvider);
       ref.invalidate(allBudgetProgressProvider);
+      // An import creates instruments and goals. Leaving these cached means
+      // the next screen to read them has a list older than the rows that now
+      // reference it — and a dropdown handed a value its items do not contain
+      // takes the whole form down.
+      ref.invalidate(allInvestmentsProvider);
+      ref.invalidate(instrumentSummaryProvider);
+      ref.invalidate(activeGoalsProvider);
 
       if (mounted) {
         _resetParsed();
