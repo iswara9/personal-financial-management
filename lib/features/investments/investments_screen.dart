@@ -472,6 +472,10 @@ class _InstrumentCardState extends ConsumerState<_InstrumentCard> {
       'DELETE FROM investments WHERE investment_id = ?',
       [item.investmentId],
     );
+    // The instrument list itself, not only the summaries built from it.
+    // Leaving it cached kept a deleted instrument in every dropdown, and a
+    // dropdown whose value is not among its items takes the form down.
+    ref.invalidate(allInvestmentsProvider);
     ref.invalidate(instrumentSummaryProvider);
     ref.invalidate(allRecordsProvider);
     ref.invalidate(recordsForPeriodProvider);
