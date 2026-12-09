@@ -145,6 +145,11 @@ class _ExportDataScreenState extends ConsumerState<ExportDataScreen> {
         ]);
       }
 
+      // Excel.createExcel() opens with Sheet1 as its only sheet, and deleting
+      // the only sheet is refused — so this has to happen after the data sheet
+      // exists, or the exported file opens on a blank tab.
+      excel.delete('Sheet1');
+
       final bytes = excel.save();
       if (bytes == null) throw Exception('Failed to encode Excel file');
       await saveFileAs(
@@ -247,6 +252,11 @@ class _ExportDataScreenState extends ConsumerState<ExportDataScreen> {
         ]);
       }
 
+      // Excel.createExcel() opens with Sheet1 as its only sheet, and deleting
+      // the only sheet is refused — so this has to happen after the data sheet
+      // exists, or the exported file opens on a blank tab.
+      excel.delete('Sheet1');
+
       final bytes = excel.save();
       if (bytes == null) throw Exception('Failed to encode Excel file');
       await saveFileAs(
@@ -326,6 +336,11 @@ class _ExportDataScreenState extends ConsumerState<ExportDataScreen> {
           TextCellValue(r.read<String>('status')),
         ]);
       }
+
+      // Excel.createExcel() opens with Sheet1 as its only sheet, and deleting
+      // the only sheet is refused — so this has to happen after the data sheet
+      // exists, or the exported file opens on a blank tab.
+      excel.delete('Sheet1');
 
       final bytes = excel.save();
       if (bytes == null) throw Exception('Failed to encode Excel file');
