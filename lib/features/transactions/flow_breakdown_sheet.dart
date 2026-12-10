@@ -263,17 +263,29 @@ class _Row extends StatelessWidget {
       children: [
         Row(
           children: [
+            // The count belongs to the name, not to the amount. Set
+            // against the figure the two read as a multiplication, and the
+            // product they imply was never on the page.
             Expanded(
-              child: Text(
-                row.categoryName,
-                style: theme.textTheme.bodyMedium,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      row.categoryName,
+                      style: theme.textTheme.bodyMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${row.count}×',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: 10),
-            Text('${row.count}×', style: theme.textTheme.bodySmall),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Text(formatRupiah(row.total), style: theme.textTheme.bodyMedium),
           ],
         ),
