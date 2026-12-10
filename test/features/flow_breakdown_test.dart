@@ -144,8 +144,13 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
+      // Two salary entries, so its count differs from the withdrawal's and
+      // the position assertions below can tell the two rows apart.
       await _tx(db, 't1', 'INCOME', 5000000, period, categoryId: 'cat_salary');
-      await _tx(db, 't2', 'INVESTMENT_WITHDRAWAL', 2000000, period);
+      await _tx(db, 't2', 'INCOME', 3000000, period, categoryId: 'cat_salary');
+      await _tx(db, 't3', 'INCOME', 1000000, period,
+          categoryId: 'cat_other_income');
+      await _tx(db, 't4', 'INVESTMENT_WITHDRAWAL', 2000000, period);
 
       await tester.pumpWidget(
         ProviderScope(
@@ -173,7 +178,14 @@ void main() {
       expect(inSheet('Investment withdrawals'), findsOneWidget);
       expect(inSheet('Salary'), findsOneWidget);
       // The card's figure, both groups together.
-      expect(inSheet('Rp 7.000.000'), findsOneWidget);
+      expect(inSheet('Rp 11.000.000'), findsOneWidget);
+
+      // The entry count belongs to the name, not to the amount: against the
+      // figure it reads as a multiplication ("1 × Rp 5.000.000").
+      final label = tester.getRect(inSheet('Salary'));
+      final count = tester.getRect(inSheet('2×'));
+      final amount = tester.getRect(inSheet('Rp 8.000.000'));
+      expect(count.left - label.right, lessThan(amount.left - count.right));
     });
   });
 }
