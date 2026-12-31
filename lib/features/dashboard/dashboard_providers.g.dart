@@ -642,12 +642,14 @@ final class RecentExpensesFamily extends $Family
   String toString() => r'recentExpensesProvider';
 }
 
-/// Top 10 EXPENSE transactions by amount (largest first) for [periodCode].
+/// Top 10 EXPENSE transactions by amount (largest first) for [periodCode],
+/// optionally within one category (see `TransactionDao.getTopExpenses`).
 
 @ProviderFor(topExpenses)
 const topExpensesProvider = TopExpensesFamily._();
 
-/// Top 10 EXPENSE transactions by amount (largest first) for [periodCode].
+/// Top 10 EXPENSE transactions by amount (largest first) for [periodCode],
+/// optionally within one category (see `TransactionDao.getTopExpenses`).
 
 final class TopExpensesProvider extends $FunctionalProvider<
         AsyncValue<List<TransactionItem>>,
@@ -656,9 +658,15 @@ final class TopExpensesProvider extends $FunctionalProvider<
     with
         $FutureModifier<List<TransactionItem>>,
         $FutureProvider<List<TransactionItem>> {
-  /// Top 10 EXPENSE transactions by amount (largest first) for [periodCode].
+  /// Top 10 EXPENSE transactions by amount (largest first) for [periodCode],
+  /// optionally within one category (see `TransactionDao.getTopExpenses`).
   const TopExpensesProvider._(
-      {required TopExpensesFamily super.from, required String super.argument})
+      {required TopExpensesFamily super.from,
+      required (
+        String, {
+        String? categoryKey,
+      })
+          super.argument})
       : super(
           retry: null,
           name: r'topExpensesProvider',
@@ -674,7 +682,7 @@ final class TopExpensesProvider extends $FunctionalProvider<
   String toString() {
     return r'topExpensesProvider'
         ''
-        '($argument)';
+        '$argument';
   }
 
   @$internal
@@ -685,10 +693,14 @@ final class TopExpensesProvider extends $FunctionalProvider<
 
   @override
   FutureOr<List<TransactionItem>> create(Ref ref) {
-    final argument = this.argument as String;
+    final argument = this.argument as (
+      String, {
+      String? categoryKey,
+    });
     return topExpenses(
       ref,
-      argument,
+      argument.$1,
+      categoryKey: argument.categoryKey,
     );
   }
 
@@ -703,12 +715,19 @@ final class TopExpensesProvider extends $FunctionalProvider<
   }
 }
 
-String _$topExpensesHash() => r'bf7e863b263a7e81215bb8918c44522aca12e823';
+String _$topExpensesHash() => r'bca6d955afb70521364beff216af9a3c0782ff3e';
 
-/// Top 10 EXPENSE transactions by amount (largest first) for [periodCode].
+/// Top 10 EXPENSE transactions by amount (largest first) for [periodCode],
+/// optionally within one category (see `TransactionDao.getTopExpenses`).
 
 final class TopExpensesFamily extends $Family
-    with $FunctionalFamilyOverride<FutureOr<List<TransactionItem>>, String> {
+    with
+        $FunctionalFamilyOverride<
+            FutureOr<List<TransactionItem>>,
+            (
+              String, {
+              String? categoryKey,
+            })> {
   const TopExpensesFamily._()
       : super(
           retry: null,
@@ -718,12 +737,17 @@ final class TopExpensesFamily extends $Family
           isAutoDispose: true,
         );
 
-  /// Top 10 EXPENSE transactions by amount (largest first) for [periodCode].
+  /// Top 10 EXPENSE transactions by amount (largest first) for [periodCode],
+  /// optionally within one category (see `TransactionDao.getTopExpenses`).
 
   TopExpensesProvider call(
-    String periodCode,
-  ) =>
-      TopExpensesProvider._(argument: periodCode, from: this);
+    String periodCode, {
+    String? categoryKey,
+  }) =>
+      TopExpensesProvider._(argument: (
+        periodCode,
+        categoryKey: categoryKey,
+      ), from: this);
 
   @override
   String toString() => r'topExpensesProvider';
@@ -1118,12 +1142,14 @@ final class RecentExpensesForYearFamily extends $Family
   String toString() => r'recentExpensesForYearProvider';
 }
 
-/// Top 10 expense transactions by amount for a full financial [year].
+/// Top 10 expense transactions by amount for a full financial [year],
+/// optionally within one category.
 
 @ProviderFor(topExpensesForYear)
 const topExpensesForYearProvider = TopExpensesForYearFamily._();
 
-/// Top 10 expense transactions by amount for a full financial [year].
+/// Top 10 expense transactions by amount for a full financial [year],
+/// optionally within one category.
 
 final class TopExpensesForYearProvider extends $FunctionalProvider<
         AsyncValue<List<TransactionItem>>,
@@ -1132,10 +1158,15 @@ final class TopExpensesForYearProvider extends $FunctionalProvider<
     with
         $FutureModifier<List<TransactionItem>>,
         $FutureProvider<List<TransactionItem>> {
-  /// Top 10 expense transactions by amount for a full financial [year].
+  /// Top 10 expense transactions by amount for a full financial [year],
+  /// optionally within one category.
   const TopExpensesForYearProvider._(
       {required TopExpensesForYearFamily super.from,
-      required int super.argument})
+      required (
+        int, {
+        String? categoryKey,
+      })
+          super.argument})
       : super(
           retry: null,
           name: r'topExpensesForYearProvider',
@@ -1151,7 +1182,7 @@ final class TopExpensesForYearProvider extends $FunctionalProvider<
   String toString() {
     return r'topExpensesForYearProvider'
         ''
-        '($argument)';
+        '$argument';
   }
 
   @$internal
@@ -1162,10 +1193,14 @@ final class TopExpensesForYearProvider extends $FunctionalProvider<
 
   @override
   FutureOr<List<TransactionItem>> create(Ref ref) {
-    final argument = this.argument as int;
+    final argument = this.argument as (
+      int, {
+      String? categoryKey,
+    });
     return topExpensesForYear(
       ref,
-      argument,
+      argument.$1,
+      categoryKey: argument.categoryKey,
     );
   }
 
@@ -1181,12 +1216,19 @@ final class TopExpensesForYearProvider extends $FunctionalProvider<
 }
 
 String _$topExpensesForYearHash() =>
-    r'57ce547f345cce9a34e84b973b09f52d38e591fd';
+    r'cacdd83767b1ce936914bb51c161959b40258be0';
 
-/// Top 10 expense transactions by amount for a full financial [year].
+/// Top 10 expense transactions by amount for a full financial [year],
+/// optionally within one category.
 
 final class TopExpensesForYearFamily extends $Family
-    with $FunctionalFamilyOverride<FutureOr<List<TransactionItem>>, int> {
+    with
+        $FunctionalFamilyOverride<
+            FutureOr<List<TransactionItem>>,
+            (
+              int, {
+              String? categoryKey,
+            })> {
   const TopExpensesForYearFamily._()
       : super(
           retry: null,
@@ -1196,12 +1238,17 @@ final class TopExpensesForYearFamily extends $Family
           isAutoDispose: true,
         );
 
-  /// Top 10 expense transactions by amount for a full financial [year].
+  /// Top 10 expense transactions by amount for a full financial [year],
+  /// optionally within one category.
 
   TopExpensesForYearProvider call(
-    int year,
-  ) =>
-      TopExpensesForYearProvider._(argument: year, from: this);
+    int year, {
+    String? categoryKey,
+  }) =>
+      TopExpensesForYearProvider._(argument: (
+        year,
+        categoryKey: categoryKey,
+      ), from: this);
 
   @override
   String toString() => r'topExpensesForYearProvider';
