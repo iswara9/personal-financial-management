@@ -48,8 +48,7 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
           cond = cond & t.amount.isSmallerOrEqualValue(maxAmount);
         }
         if (searchText != null && searchText.isNotEmpty) {
-          cond = cond &
-              t.description.like('%$searchText%') |
+          cond = cond & t.description.like('%$searchText%') |
               t.notes.like('%$searchText%');
         }
         return cond;
@@ -168,10 +167,13 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
   static const investmentCategoryKey = '__inv__';
   static const uncategorisedKey = 'unknown';
 
-  /// Top N largest EXPENSE + INVESTMENT_CONTRIBUTION transactions for a period.
+  /// Top N largest transactions for a period.
   ///
-  /// [categoryKey] narrows it to one category — a category id, or one of the
-  /// two pseudo keys above. Null means everything.
+  /// Null [categoryKey] means all spending: EXPENSE only, the same definition
+  /// as the PDF report's "Largest expenses", so the two lists agree. Money moved
+  /// into investments is still owned, so it is left out unless the investment
+  /// pseudo key is chosen. Otherwise [categoryKey] narrows it to one category —
+  /// a category id, or one of the two pseudo keys above.
   Future<List<TransactionsTableData>> getTopExpenses(
     String periodCode, {
     int limit = 10,
@@ -181,8 +183,7 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
           ..where((t) {
             final inPeriod = t.periodCode.equals(periodCode);
             return switch (categoryKey) {
-              null => inPeriod &
-                  t.type.isIn(['EXPENSE', 'INVESTMENT_CONTRIBUTION']),
+              null => inPeriod & t.type.equals('EXPENSE'),
               investmentCategoryKey =>
                 inPeriod & t.type.equals('INVESTMENT_CONTRIBUTION'),
               uncategorisedKey =>
@@ -200,9 +201,12 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
   /// query. Returns the clause and the one variable it may need.
   static (String, List<Variable>) _topExpenseFilter(String? categoryKey) =>
       switch (categoryKey) {
-        null => ("type IN ('EXPENSE', 'INVESTMENT_CONTRIBUTION')", const []),
+        null => ("type = 'EXPENSE'", const []),
         investmentCategoryKey => ("type = 'INVESTMENT_CONTRIBUTION'", const []),
-        uncategorisedKey => ("type = 'EXPENSE' AND category_id IS NULL", const []),
+        uncategorisedKey => (
+            "type = 'EXPENSE' AND category_id IS NULL",
+            const []
+          ),
         final id => ("type = 'EXPENSE' AND category_id = ?", [Variable(id)]),
       };
 
@@ -342,7 +346,8 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
         .toList();
   }
 
-  /// Top N EXPENSE + INVESTMENT_CONTRIBUTION transactions by amount for a full [year].
+  /// Top N transactions by amount for a full [year]; [categoryKey] filters as
+  /// in [getTopExpenses] (null = spending only).
   Future<List<TransactionItem>> getTopExpenseItemsForYear(
     int year, {
     int limit = 10,
@@ -382,9 +387,11 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
 
   /// All recurring rules (active + inactive).
   Future<List<RecurringScheduleEntry>> getRecurringRules() async {
-    final rows = await db.customSelect(
-      'SELECT recurring_id, next_run_date, is_active FROM recurring_transactions',
-    ).get();
+    final rows = await db
+        .customSelect(
+          'SELECT recurring_id, next_run_date, is_active FROM recurring_transactions',
+        )
+        .get();
     return rows
         .map(
           (r) => RecurringScheduleEntry(
@@ -484,9 +491,11 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
 
   /// Map of category_id → name for active categories.
   Future<Map<String, String>> getCategoryNameMap() async {
-    final rows = await db.customSelect(
-      'SELECT category_id, name FROM categories WHERE is_active = 1',
-    ).get();
+    final rows = await db
+        .customSelect(
+          'SELECT category_id, name FROM categories WHERE is_active = 1',
+        )
+        .get();
     return {
       for (final r in rows)
         r.read<String>('category_id'): r.read<String>('name')

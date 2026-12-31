@@ -72,8 +72,9 @@ void main() {
             .toList();
 
     test('no category: everything, largest first', () async {
-      expect(await ids(null),
-          ['inv-1', 'shop-1', 'ride-1', 'shop-2', 'ride-2', 'misc-1']);
+      // "All categories" is spending only, matching the PDF report.
+      expect(
+          await ids(null), ['shop-1', 'ride-1', 'shop-2', 'ride-2', 'misc-1']);
     });
 
     test('one category: only its expenses, largest first', () async {
@@ -90,16 +91,17 @@ void main() {
 
     test('the yearly query filters the same way', () async {
       final year = 2000 + int.parse(period.split('-')[1]);
-      Future<List<String>> yearIds(String? key) async => (await db
-              .transactionDao
-              .getTopExpenseItemsForYear(year, categoryKey: key))
-          .map((t) => t.transactionId)
-          .toList();
+      Future<List<String>> yearIds(String? key) async =>
+          (await db.transactionDao
+                  .getTopExpenseItemsForYear(year, categoryKey: key))
+              .map((t) => t.transactionId)
+              .toList();
 
       expect(await yearIds('cat_living'), ['shop-1', 'shop-2']);
       expect(await yearIds(TransactionDao.investmentCategoryKey), ['inv-1']);
       expect(await yearIds(TransactionDao.uncategorisedKey), ['misc-1']);
-      expect((await yearIds(null)).length, 6);
+      expect(await yearIds(null), isNot(contains('inv-1')));
+      expect((await yearIds(null)).length, 5);
     });
   });
 
@@ -120,8 +122,8 @@ void main() {
         find.text('Top 10 expenses'),
         400,
         scrollable: find
-            .byWidgetPredicate((w) =>
-                w is Scrollable && w.axisDirection == AxisDirection.down)
+            .byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down)
             .first,
       );
       await tester.pumpAndSettle();
@@ -130,15 +132,15 @@ void main() {
       expect(picker, findsOneWidget);
 
       // Scoped to this section: Recent expenses lists the same rows.
-      final section = find
-          .ancestor(of: picker, matching: find.byType(Column))
-          .first;
+      final section =
+          find.ancestor(of: picker, matching: find.byType(Column)).first;
       Finder inTop(String text) =>
           find.descendant(of: section, matching: find.text(text));
 
       expect(inTop('Groceries'), findsOneWidget);
       expect(inTop('Taxi'), findsOneWidget);
-      expect(inTop('Fund top-up'), findsOneWidget);
+      // Spending only by default, like the PDF report's largest expenses.
+      expect(inTop('Fund top-up'), findsNothing);
 
       await tester.tap(picker);
       await tester.pumpAndSettle();
@@ -156,6 +158,15 @@ void main() {
       await tester.tap(find.text('All categories').last);
       await tester.pumpAndSettle();
       expect(inTop('Groceries'), findsOneWidget);
+      expect(inTop('Fund top-up'), findsNothing);
+
+      // Investment top-ups are still one pick away.
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Investment').last);
+      await tester.pumpAndSettle();
+      expect(inTop('Fund top-up'), findsOneWidget);
+      expect(inTop('Groceries'), findsNothing);
     });
   });
 }
