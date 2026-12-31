@@ -212,14 +212,17 @@ Future<List<TransactionItem>> recentExpenses(
   return db.transactionDao.getRecentExpenseItems(periodCode);
 }
 
-/// Top 10 EXPENSE transactions by amount (largest first) for [periodCode].
+/// Top 10 EXPENSE transactions by amount (largest first) for [periodCode],
+/// optionally within one category (see `TransactionDao.getTopExpenses`).
 @riverpod
 Future<List<TransactionItem>> topExpenses(
   Ref ref,
-  String periodCode,
-) async {
+  String periodCode, {
+  String? categoryKey,
+}) async {
   final db = ref.watch(databaseProvider);
-  return db.transactionDao.getTopExpenseItems(periodCode);
+  return db.transactionDao
+      .getTopExpenseItems(periodCode, categoryKey: categoryKey);
 }
 
 /// Per-instrument contribution/withdrawal summary (all-time).
@@ -366,11 +369,17 @@ Future<List<TransactionItem>> recentExpensesForYear(Ref ref, int year) async {
   return db.transactionDao.getRecentExpenseItemsForYear(year);
 }
 
-/// Top 10 expense transactions by amount for a full financial [year].
+/// Top 10 expense transactions by amount for a full financial [year],
+/// optionally within one category.
 @riverpod
-Future<List<TransactionItem>> topExpensesForYear(Ref ref, int year) async {
+Future<List<TransactionItem>> topExpensesForYear(
+  Ref ref,
+  int year, {
+  String? categoryKey,
+}) async {
   final db = ref.watch(databaseProvider);
-  return db.transactionDao.getTopExpenseItemsForYear(year);
+  return db.transactionDao
+      .getTopExpenseItemsForYear(year, categoryKey: categoryKey);
 }
 
 /// Trend data for a full financial [year] (by-period aggregates).

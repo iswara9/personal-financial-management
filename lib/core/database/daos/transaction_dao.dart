@@ -162,21 +162,49 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
         .get();
   }
 
+  /// The pseudo category keys the expense-by-category queries produce, which
+  /// the "Top 10 expenses" picker hands back: investment contributions carry
+  /// no category of their own, and an expense with none reads as 'unknown'.
+  static const investmentCategoryKey = '__inv__';
+  static const uncategorisedKey = 'unknown';
+
   /// Top N largest EXPENSE + INVESTMENT_CONTRIBUTION transactions for a period.
+  ///
+  /// [categoryKey] narrows it to one category — a category id, or one of the
+  /// two pseudo keys above. Null means everything.
   Future<List<TransactionsTableData>> getTopExpenses(
     String periodCode, {
     int limit = 10,
+    String? categoryKey,
   }) async {
     return (select(db.transactionsTable)
-          ..where(
-            (t) =>
-                t.periodCode.equals(periodCode) &
-                t.type.isIn(['EXPENSE', 'INVESTMENT_CONTRIBUTION']),
-          )
+          ..where((t) {
+            final inPeriod = t.periodCode.equals(periodCode);
+            return switch (categoryKey) {
+              null => inPeriod &
+                  t.type.isIn(['EXPENSE', 'INVESTMENT_CONTRIBUTION']),
+              investmentCategoryKey =>
+                inPeriod & t.type.equals('INVESTMENT_CONTRIBUTION'),
+              uncategorisedKey =>
+                inPeriod & t.type.equals('EXPENSE') & t.categoryId.isNull(),
+              final id =>
+                inPeriod & t.type.equals('EXPENSE') & t.categoryId.equals(id),
+            };
+          })
           ..orderBy([(t) => OrderingTerm.desc(t.amount)])
           ..limit(limit))
         .get();
   }
+
+  /// The SQL form of [getTopExpenses]'s category filter, for the raw yearly
+  /// query. Returns the clause and the one variable it may need.
+  static (String, List<Variable>) _topExpenseFilter(String? categoryKey) =>
+      switch (categoryKey) {
+        null => ("type IN ('EXPENSE', 'INVESTMENT_CONTRIBUTION')", const []),
+        investmentCategoryKey => ("type = 'INVESTMENT_CONTRIBUTION'", const []),
+        uncategorisedKey => ("type = 'EXPENSE' AND category_id IS NULL", const []),
+        final id => ("type = 'EXPENSE' AND category_id = ?", [Variable(id)]),
+      };
 
   /// Expense totals grouped by category for a period (for doughnut chart).
   Future<List<CategoryTotal>> getExpenseByCategory(
@@ -318,16 +346,19 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
   Future<List<TransactionItem>> getTopExpenseItemsForYear(
     int year, {
     int limit = 10,
+    String? categoryKey,
   }) async {
+    final (filter, filterVars) = _topExpenseFilter(categoryKey);
     final rows = await db.customSelect(
       'SELECT transaction_id, transaction_date, type, category_id, '
       'subcategory_id, description, amount, period_code, '
       'recurring_id, notes, created_at, updated_at '
       'FROM transactions '
-      "WHERE CAST(('20' || SUBSTR(period_code, 5, 2)) AS INTEGER) = ? AND type IN ('EXPENSE', 'INVESTMENT_CONTRIBUTION') "
+      "WHERE CAST(('20' || SUBSTR(period_code, 5, 2)) AS INTEGER) = ? "
+      'AND $filter '
       'ORDER BY amount DESC '
       'LIMIT ?',
-      variables: [Variable(year), Variable(limit)],
+      variables: [Variable(year), ...filterVars, Variable(limit)],
     ).get();
     return rows
         .map(
@@ -559,8 +590,13 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> {
   Future<List<TransactionItem>> getTopExpenseItems(
     String periodCode, {
     int limit = 10,
+    String? categoryKey,
   }) async {
-    final rows = await getTopExpenses(periodCode, limit: limit);
+    final rows = await getTopExpenses(
+      periodCode,
+      limit: limit,
+      categoryKey: categoryKey,
+    );
     return rows
         .map(
           (r) => TransactionItem(

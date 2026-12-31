@@ -2172,7 +2172,7 @@ class _RecentExpensesSection extends ConsumerWidget {
 
 // ── Top 10 expenses ───────────────────────────────────────────────────────────
 
-class _TopExpensesSection extends ConsumerWidget {
+class _TopExpensesSection extends ConsumerStatefulWidget {
   final String periodCode;
   final bool isYearly;
   final int selectedYear;
@@ -2190,10 +2190,44 @@ class _TopExpensesSection extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_TopExpensesSection> createState() =>
+      _TopExpensesSectionState();
+}
+
+class _TopExpensesSectionState extends ConsumerState<_TopExpensesSection> {
+  /// The category the list is narrowed to; null for every category.
+  String? _categoryKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final periodCode = widget.periodCode;
+    final isYearly = widget.isYearly;
+    final selectedYear = widget.selectedYear;
+    final fillHeight = widget.fillHeight;
+
+    // The picker offers the categories that actually saw spending in this
+    // period, largest first — the same list the category chart draws.
+    final options = (isYearly
+                ? ref.watch(expenseByCategoryForYearProvider(selectedYear))
+                : ref.watch(expenseByCategoryProvider(periodCode)))
+            .value ??
+        const <CategoryExpense>[];
+
+    // A choice made in one period may not exist in the next. Fall back to
+    // every category rather than handing the dropdown a value it has no item
+    // for, which is an assertion, not an empty list.
+    final categoryKey =
+        options.any((o) => o.categoryId == _categoryKey) ? _categoryKey : null;
+    final selectedName = categoryKey == null
+        ? null
+        : options.firstWhere((o) => o.categoryId == categoryKey).categoryName;
+
     final expensesAsync = isYearly
-        ? ref.watch(topExpensesForYearProvider(selectedYear))
-        : ref.watch(topExpensesProvider(periodCode));
+        ? ref.watch(topExpensesForYearProvider(
+            selectedYear,
+            categoryKey: categoryKey,
+          ))
+        : ref.watch(topExpensesProvider(periodCode, categoryKey: categoryKey));
     final categoryMapAsync = ref.watch(categoryNameMapProvider);
     final theme = Theme.of(context);
 
@@ -2216,7 +2250,11 @@ class _TopExpensesSection extends ConsumerWidget {
                   padding: const EdgeInsets.all(24),
                   child: Center(
                     child: Text(
-                      'No expenses in this ${isYearly ? 'year' : 'period'}',
+                      selectedName == null
+                          ? 'No expenses in this '
+                              '${isYearly ? 'year' : 'period'}'
+                          : 'No $selectedName expenses in this '
+                              '${isYearly ? 'year' : 'period'}',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurface.withOpacity(0.45),
                       ),
@@ -2306,13 +2344,91 @@ class _TopExpensesSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionHeader(
-          title: 'Top 10 expenses',
-          icon: Icons.leaderboard_outlined,
+        Row(
+          children: [
+            const Expanded(
+              child: _SectionHeader(
+                title: 'Top 10 expenses',
+                icon: Icons.leaderboard_outlined,
+              ),
+            ),
+            if (options.isNotEmpty)
+              _TopExpensesCategoryPicker(
+                options: options,
+                value: categoryKey,
+                onChanged: (v) => setState(() => _categoryKey = v),
+              ),
+          ],
         ),
         const SizedBox(height: 12),
         if (fillHeight) Expanded(child: card) else card,
       ],
+    );
+  }
+}
+
+/// "All categories" or one of them, beside the section heading.
+class _TopExpensesCategoryPicker extends StatelessWidget {
+  final List<CategoryExpense> options;
+  final String? value;
+  final ValueChanged<String?> onChanged;
+
+  const _TopExpensesCategoryPicker({
+    required this.options,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.primary,
+      fontWeight: FontWeight.w600,
+    );
+    return ConstrainedBox(
+      // Category names run long; past this width the name ellipsises rather
+      // than squeezing the heading out of the row.
+      constraints: const BoxConstraints(maxWidth: 180),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String?>(
+          key: const Key('top-expenses-category'),
+          value: value,
+          isDense: true,
+          isExpanded: true,
+          style: style,
+          icon: Icon(
+            Icons.expand_more_rounded,
+            size: 18,
+            color: theme.colorScheme.primary,
+          ),
+          borderRadius: BorderRadius.circular(12),
+          // The closed button draws the choice against the chevron rather
+          // than adrift at the far side of the box. Same order as [items].
+          selectedItemBuilder: (context) => [
+            for (final label in [
+              'All categories',
+              for (final o in options) o.categoryName,
+            ])
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Text(label, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          items: [
+            const DropdownMenuItem<String?>(
+              value: null,
+              child: Text('All categories', overflow: TextOverflow.ellipsis),
+            ),
+            for (final o in options)
+              DropdownMenuItem<String?>(
+                value: o.categoryId,
+                child: Text(o.categoryName, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: onChanged,
+        ),
+      ),
     );
   }
 }
